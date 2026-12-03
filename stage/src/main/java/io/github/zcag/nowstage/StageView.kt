@@ -1,0 +1,55 @@
+package io.github.zcag.nowstage
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Rect
+import android.os.SystemClock
+import android.util.AttributeSet
+import android.view.GestureDetector
+import android.view.MotionEvent
+import android.view.View
+
+/** The same stage as a phone View: set [source] and it follows it, redrawing fast only while something moves. */
+class StageView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = null) : View(ctx, attrs) {
+    private val stage = Stage().apply { density = resources.displayMetrics.density }
+    private var observing: AutoCloseable? = null
+
+    var source: NowSource? = null
+        set(v) { field = v; if (isAttachedToWindow) follow() }
+
+    private val taps = GestureDetector(ctx, object : GestureDetector.SimpleOnGestureListener() {
+        override fun onDown(e: MotionEvent) = true
+        override fun onSingleTapUp(e: MotionEvent): Boolean {
+            when (stage.hit(e.x, e.y)) {
+                Stage.Hit.ART -> source?.command(Command.PLAY_PAUSE)
+                Stage.Hit.LYRICS -> source?.command(Command.TOGGLE_LYRICS)
+                null -> return false
+            }
+            return true
+        }
+    })
+
+    private fun follow() {
+        observing?.close()
+        val s = source ?: return
+        stage.update(s.state)
+        observing = s.observe { stage.update(it); postInvalidateOnAnimation() }
+        invalidate()
+    }
+
+    override fun onAttachedToWindow() { super.onAttachedToWindow(); follow() }
+
+    override fun onDetachedFromWindow() { observing?.close(); observing = null; super.onDetachedFromWindow() }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        stage.resize(w, h)
+        stage.visible(Rect(paddingLeft, paddingTop, w - paddingRight, h - paddingBottom))
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        stage.draw(canvas, SystemClock.elapsedRealtime())
+        if (stage.animating) postInvalidateOnAnimation() else postInvalidateDelayed(90)
+    }
+
+    override fun onTouchEvent(event: MotionEvent) = taps.onTouchEvent(event) || super.onTouchEvent(event)
+}
