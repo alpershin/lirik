@@ -52,6 +52,20 @@ data class NowState(
 
 enum class Command { PLAY_PAUSE, NEXT, PREVIOUS, TOGGLE_LYRICS }
 
+/** How the stage lays out: the lyrics over the whole area under a slim song header, or the song and lyrics side by side. */
+enum class StageMode {
+    LYRICS, SONG;
+
+    companion object {
+        /** The mode last picked in this app, kept across stages and restarts. */
+        fun saved(c: android.content.Context) = runCatching { valueOf(prefs(c).getString("mode", null)!!) }.getOrDefault(LYRICS)
+
+        fun save(c: android.content.Context, m: StageMode) = prefs(c).edit().putString("mode", m.name).apply()
+
+        private fun prefs(c: android.content.Context) = c.getSharedPreferences("nowstage", android.content.Context.MODE_PRIVATE)
+    }
+}
+
 /** The host app's side: its current state, updates, and what the stage's buttons do. */
 interface NowSource {
     val state: NowState

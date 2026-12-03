@@ -11,7 +11,7 @@ import android.view.View
 
 /** The same stage as a phone View: set [source] and it follows it, redrawing fast only while something moves. */
 class StageView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = null) : View(ctx, attrs) {
-    private val stage = Stage().apply { density = resources.displayMetrics.density }
+    private val stage = Stage().apply { density = resources.displayMetrics.density; setMode(StageMode.saved(ctx)) }
     private var observing: AutoCloseable? = null
 
     var source: NowSource? = null
@@ -22,12 +22,18 @@ class StageView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = n
         override fun onSingleTapUp(e: MotionEvent): Boolean {
             when (stage.hit(e.x, e.y)) {
                 Stage.Hit.ART -> source?.command(Command.PLAY_PAUSE)
-                Stage.Hit.LYRICS -> source?.command(Command.TOGGLE_LYRICS)
+                Stage.Hit.LYRICS -> switchMode()
                 null -> return false
             }
             return true
         }
     })
+
+    private fun switchMode() {
+        stage.toggleMode(SystemClock.elapsedRealtime())
+        StageMode.save(context, stage.mode)
+        invalidate()
+    }
 
     private fun follow() {
         observing?.close()

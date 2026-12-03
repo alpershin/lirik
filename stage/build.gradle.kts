@@ -15,6 +15,11 @@ android {
         consumerProguardFiles("consumer-rules.pro")
     }
 
+    testOptions.unitTests.isIncludeAndroidResources = true
+    testOptions.unitTests.all { t ->
+        if (project.hasProperty("nowstage.previews")) { t.systemProperty("nowstage.previews", "1"); t.outputs.upToDateWhen { false } }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -27,4 +32,6 @@ dependencies {
     api("androidx.car.app:app:1.9.0-alpha03")
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.palette:palette-ktx:1.0.0")
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.16")
 }

@@ -36,7 +36,7 @@ class Stage {
 
     private var w = 1
     private var h = 1
-    private val area = Rect(0, 0, 1, 1)
+    private val area = Rect()
     private var state = NowState()
     private var shownKey: String? = null
     private var changedAt = 0L
@@ -54,6 +54,15 @@ class Stage {
 
     var animating = true
         private set
+
+    /** [StageMode.LYRICS] falls back to the song layout while there are no lyrics to show. */
+    var mode = StageMode.LYRICS
+        private set
+    private var modeAt = 0L
+
+    fun toggleMode(now: Long) { setMode(if (mode == StageMode.LYRICS) StageMode.SONG else StageMode.LYRICS, now) }
+
+    fun setMode(m: StageMode, now: Long = 0L) { if (m != mode) { mode = m; modeAt = now } }
 
     /** Pixels per dp of the target (surface dpi / 160); text never goes below a readable size in dp. */
     var density = 1f
@@ -130,9 +139,14 @@ class Stage {
             return
         }
         val pos = state.position(now)
-        val contentAlpha = (ease * 255).toInt()
-        val lyricsMoving = if (wide) wideLayout(c, V, t, pos, contentAlpha, dt) else narrowLayout(c, V, t, pos, contentAlpha, dt)
-        animating = fade < 1f || lyricsMoving
+        val switch = ((now - modeAt) / 320f).coerceIn(0f, 1f)
+        val contentAlpha = (ease * (1 - (1 - switch) * (1 - switch)) * 255).toInt()
+        val lyricsMoving = when {
+            mode == StageMode.LYRICS && lyricsShown() -> lyricsLayout(c, V, t, pos, contentAlpha, dt)
+            wide -> wideLayout(c, V, t, pos, contentAlpha, dt)
+            else -> narrowLayout(c, V, t, pos, contentAlpha, dt)
+        }
+        animating = fade < 1f || switch < 1f || lyricsMoving
     }
 
     private fun background(c: Canvas, now: Long, ease: Float) {
@@ -160,6 +174,31 @@ class Stage {
         val l = lay("Nothing playing", V.width() * 0.8f, V.height() * 0.07f, BOLD, 1, Layout.Alignment.ALIGN_CENTER)
         l.paint.color = Color.argb(200, 255, 255, 255)
         put(c, l, V.centerX() - l.width / 2f, V.centerY() - l.height / 2f)
+    }
+
+    /** Lyrics first: a slim header (art, song, time) and a hairline of progress, then the lyrics as large as the area allows. */
+    private fun lyricsLayout(c: Canvas, V: RectF, t: Track, pos: Long, alpha: Int, dt: Float): Boolean {
+        val pad = min(V.width(), V.height()) * 0.05f
+        val hh = max(min(V.height() * 0.12f, V.width() * 0.13f), density * 44f)
+        artRect.set(V.left + pad, V.top + pad * 0.8f, V.left + pad + hh, V.top + pad * 0.8f + hh)
+        drawArt(c, t, artRect, alpha)
+        val tx = artRect.right + pad * 0.6f
+        val timeW = if (t.durationMs > 0) hh * 1.9f else 0f
+        val tw = V.right - pad - tx - timeW
+        val titleSize = hh * 0.36f
+        val sub = listOf(t.artist, t.source).filter(String::isNotEmpty).joinToString("  ·  ")
+        val subSize = hh * 0.24f
+        val blockH = titleSize * 1.25f + if (sub.isEmpty()) 0f else subSize * 1.3f
+        var y = artRect.centerY() - blockH / 2
+        y = text(c, t.title, tx, y, tw, titleSize, BOLD, 1, Color.WHITE, alpha)
+        if (sub.isNotEmpty()) text(c, sub, tx, y, tw, subSize, REGULAR, 1, 0xC8FFFFFF.toInt(), alpha)
+        if (t.durationMs > 0) {
+            text(c, clock(pos) + " / " + clock(t.durationMs), V.right - pad - timeW, artRect.centerY() - subSize * 0.65f, timeW, subSize, MEDIUM, 1,
+                0xA0FFFFFF.toInt(), alpha, align = Layout.Alignment.ALIGN_OPPOSITE)
+            bar(c, V.left + pad, artRect.bottom + pad * 0.6f, V.width() - 2 * pad, max(3f, density * 2.5f), pos, t.durationMs, alpha)
+        }
+        lyricRect.set(V.left + pad, artRect.bottom + pad * 1.1f, V.right - pad, V.bottom)
+        return lyricsOrSchedule(c, lyricRect, t, pos, min(lyricRect.height() * 0.2f, lyricRect.width() * if (V.height() > V.width()) 0.125f else 0.1f), alpha, dt)
     }
 
     private fun wideLayout(c: Canvas, V: RectF, t: Track, pos: Long, alpha: Int, dt: Float): Boolean {

@@ -49,6 +49,7 @@ open class StageScreen(
     init { lifecycle.addObserver(this) }
 
     override fun onCreate(owner: LifecycleOwner) {
+        stage.setMode(StageMode.saved(carContext))
         carContext.getCarService(AppManager::class.java).setSurfaceCallback(this)
     }
 
@@ -88,7 +89,7 @@ open class StageScreen(
     override fun onClick(x: Float, y: Float) {
         when (stage.hit(x, y)) {
             Stage.Hit.ART -> source.command(Command.PLAY_PAUSE)
-            Stage.Hit.LYRICS -> source.command(Command.TOGGLE_LYRICS)
+            Stage.Hit.LYRICS -> switchMode()
             null -> {}
         }
     }
@@ -98,6 +99,12 @@ open class StageScreen(
         render()
         if (!running) return@FrameCallback
         if (stage.animating) frameSoon() else main.postDelayed(::frameSoon, IDLE_MS)
+    }
+
+    private fun switchMode() {
+        stage.toggleMode(SystemClock.elapsedRealtime())
+        StageMode.save(carContext, stage.mode)
+        frameSoon()
     }
 
     private fun frameSoon() {

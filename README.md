@@ -6,7 +6,7 @@ on any Canvas. One renderer, two hosts:
 - **Android Auto** (`StageScreen`): a Car App Library screen that draws the stage straight onto the head unit's
   surface, so it is full-screen, animated and styled by us, not one of Google's fixed templates. Play/pause, previous,
   next and one host action sit in the action strip. By default the screen is a `NavigationTemplate` (the stage gets the
-  whole app area); with `fullWidth = false` it is a `MapWithContentTemplate` with the host's panel beside it. Tapping the art plays/pauses, tapping the lyrics hides/shows them.
+  whole app area); with `fullWidth = false` it is a `MapWithContentTemplate` with the host's panel beside it. Tapping the art plays/pauses, tapping the lyrics switches the mode.
 - **Phone** (`StageView`): the same stage as a View.
 
 The host app implements `NowSource`: its current `NowState` (track, lyrics with line times, up next, playing, position
@@ -33,6 +33,14 @@ MediaSession; while it is open the side column shows the map, the player's media
 `StageView` follows its padding as the visible area, so a host can pad it for system bars or its own controls.
 
 ## Layout
+
+Two modes, switched by tapping the lyrics and remembered per app (`StageMode`, in the app's `nowstage` preferences):
+**Lyrics** (the default) puts a slim header on top (small art, title, artist and source, time, a hairline of progress)
+and gives the lyrics the rest of the area, the current line up to a fifth of its height; **Song** is the layout below.
+Lyrics mode falls back to Song while there are no lyrics to show (ads, talk, lyrics hidden).
+
+Previews without a head unit: `./gradlew :stage:testReleaseUnitTest -Pnowstage.previews` draws both modes at car and
+phone sizes into `stage/build/previews` (Robolectric's native graphics).
 
 The stage lays itself out in the visible area the host reports: side by side (art and song left, lyrics right) when
 the area is wider than 1.25:1, otherwise stacked (art and song on top, lyrics below). Text never goes below 11 to 24 dp
