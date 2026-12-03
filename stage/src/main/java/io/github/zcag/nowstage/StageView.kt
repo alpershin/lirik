@@ -43,8 +43,15 @@ class StageView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = n
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         stage.resize(w, h)
-        stage.visible(Rect(paddingLeft, paddingTop, w - paddingRight, h - paddingBottom))
+        visibleArea()
     }
+
+    override fun setPadding(left: Int, top: Int, right: Int, bottom: Int) {
+        super.setPadding(left, top, right, bottom)
+        if (width > 0) { visibleArea(); invalidate() }
+    }
+
+    private fun visibleArea() = stage.visible(Rect(paddingLeft, paddingTop, width - paddingRight, height - paddingBottom))
 
     override fun onDraw(canvas: Canvas) {
         stage.draw(canvas, SystemClock.elapsedRealtime())
