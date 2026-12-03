@@ -20,21 +20,23 @@ import androidx.car.app.model.ListTemplate
 import androidx.car.app.model.Row
 import androidx.car.app.model.Template
 import androidx.car.app.navigation.model.MapWithContentTemplate
+import androidx.car.app.navigation.model.NavigationTemplate
 import androidx.core.graphics.drawable.IconCompat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 
 /**
- * The car's now playing stage: [Stage] drawn straight onto the head unit's surface (needs the
- * `androidx.car.app.MAP_TEMPLATES` and `androidx.car.app.ACCESS_SURFACE` permissions), with play/pause, next and
- * previous in the action strip and [extra] actions of the host app after them. [panel] is the content the host shows
- * beside the stage; by default the next items, with fixed row titles so each update is a refresh.
+ * The car's now playing stage: [Stage] drawn straight onto the head unit's surface, with play/pause, previous and next
+ * in the action strip and the first of [extra] after them. [fullWidth] (a NavigationTemplate) gives the stage the whole
+ * app area; otherwise a MapWithContentTemplate shows [panel] beside it (default: up next, with fixed row titles so
+ * each update is a refresh).
  */
 open class StageScreen(
     ctx: CarContext,
     private val source: NowSource,
     private val extra: List<Action> = emptyList(),
     private val panel: ((NowState) -> Template)? = null,
+    private val fullWidth: Boolean = true,
 ) : Screen(ctx), SurfaceCallback, DefaultLifecycleObserver {
     private val stage = Stage()
     private val main = Handler(Looper.getMainLooper())
@@ -124,6 +126,7 @@ open class StageScreen(
             .addAction(Action.Builder().setIcon(icon(R.drawable.ns_prev)).setOnClickListener { source.command(Command.PREVIOUS) }.build())
             .addAction(Action.Builder().setIcon(icon(R.drawable.ns_next)).setOnClickListener { source.command(Command.NEXT) }.build())
         extra.take(1).forEach(strip::addAction)
+        if (fullWidth) return NavigationTemplate.Builder().setActionStrip(strip.build()).build()
         return MapWithContentTemplate.Builder()
             .setContentTemplate(panel?.invoke(s) ?: upNextPanel(s))
             .setActionStrip(strip.build())

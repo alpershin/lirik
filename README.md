@@ -5,8 +5,8 @@ on any Canvas. One renderer, two hosts:
 
 - **Android Auto** (`StageScreen`): a Car App Library screen that draws the stage straight onto the head unit's
   surface, so it is full-screen, animated and styled by us, not one of Google's fixed templates. Play/pause, previous,
-  next and one host action sit in the action strip; a content panel (the host's own `Template`, default: up next) sits
-  beside it. Tapping the art plays/pauses, tapping the lyrics hides/shows them.
+  next and one host action sit in the action strip. By default the screen is a `NavigationTemplate` (the stage gets the
+  whole app area); with `fullWidth = false` it is a `MapWithContentTemplate` with the host's panel beside it. Tapping the art plays/pauses, tapping the lyrics hides/shows them.
 - **Phone** (`StageView`): the same stage as a View.
 
 The host app implements `NowSource`: its current `NowState` (track, lyrics with line times, up next, playing, position
@@ -24,8 +24,9 @@ and `implementation("io.github.zcag.nowstage:stage:0.1")`. It brings `androidx.c
 the `androidx.car.app.MAP_TEMPLATES` and `androidx.car.app.ACCESS_SURFACE` permissions to the app.
 
 In a Car App Library app (any category; tested with `androidx.car.app.category.MEDIA` on Android Auto 18.1), push
-`StageScreen(carContext, source, extraActions, panel)`. Android Auto hands a media app the surface too: the stage
-appears with the host's content panel on the left, and the media card stays in its usual place.
+`StageScreen(carContext, source, extraActions)`. Android Auto 18.1 hands a media app the surface and accepts the
+navigation template from it (tested on the desktop head unit at 480p, 720p and 1080p); the media card and the map stay
+in their usual places.
 
 ## Layout
 

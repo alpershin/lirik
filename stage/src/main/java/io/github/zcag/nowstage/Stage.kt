@@ -72,10 +72,38 @@ class Stage {
         if (s.track?.art !== bgKey) {
             bgKey = s.track?.art
             oldBg = bg
-            bg = s.track?.art?.let { Bitmap.createScaledBitmap(it, 14, 14, true) }
+            bg = s.track?.art?.let(::blur)
             artAccent = s.track?.art?.let(::paletteAccent) ?: GOLD
         }
         state = s
+    }
+
+    private fun blur(b: Bitmap): Bitmap {
+        val n = 48
+        val src = Bitmap.createScaledBitmap(b.copy(Bitmap.Config.ARGB_8888, false), n, n, true)
+        val px = IntArray(n * n)
+        src.getPixels(px, 0, n, 0, 0, n, n)
+        val tmp = IntArray(n * n)
+        repeat(3) {
+            boxPass(px, tmp, n, true)
+            boxPass(tmp, px, n, false)
+        }
+        return Bitmap.createBitmap(px, n, n, Bitmap.Config.ARGB_8888)
+    }
+
+    private fun boxPass(from: IntArray, to: IntArray, n: Int, horizontal: Boolean) {
+        val r = 5
+        for (line in 0 until n) for (k in 0 until n) {
+            var a = 0; var red = 0; var g = 0; var bl = 0
+            for (o in -r..r) {
+                val q = (k + o).coerceIn(0, n - 1)
+                val c = if (horizontal) from[line * n + q] else from[q * n + line]
+                a += c ushr 24; red += (c shr 16) and 255; g += (c shr 8) and 255; bl += c and 255
+            }
+            val w = 2 * r + 1
+            val v = ((a / w) shl 24) or ((red / w) shl 16) or ((g / w) shl 8) or (bl / w)
+            if (horizontal) to[line * n + k] = v else to[k * n + line] = v
+        }
     }
 
     fun hit(x: Float, y: Float): Hit? = when {
@@ -113,6 +141,8 @@ class Stage {
         oldBg?.takeIf { ease < 1f }?.let { p.alpha = ((1 - ease) * 150).toInt(); c.drawBitmap(it, null, dst, p) }
         bg?.let { p.alpha = (ease * 150).toInt(); c.drawBitmap(it, null, dst, p) }
         p.alpha = 255
+        p.color = Color.argb(70, 0, 0, 0)
+        c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), p)
         val tt = now / 1000f
         val a = accent
         p.shader = RadialGradient(w * (0.22f + 0.12f * sin(tt * 0.21f)), h * (0.28f + 0.14f * cos(tt * 0.17f)), max(w, h) * 0.7f,
@@ -145,10 +175,10 @@ class Stage {
         val src = listOfNotNull(t.source.ifEmpty { null }, t.label.takeIf { lyricsShown() }).joinToString("  ·  ").uppercase()
         if (src.isNotEmpty()) y = text(c, src, artRect.left, y + V.height() * 0.012f, tw, V.height() * 0.022f, MEDIUM, 1, accent, alpha, 0.14f)
         if (t.durationMs > 0) progress(c, artRect.left, y + V.height() * 0.03f, tw, V.height(), pos, t.durationMs, alpha)
-        state.upNext.firstOrNull()?.let { upNext(c, it, artRect.left, V.bottom - pad - V.height() * 0.07f, tw, V.height(), alpha) }
+        if (lyricsShown()) state.upNext.firstOrNull()?.let { upNext(c, it, artRect.left, V.bottom - pad - V.height() * 0.07f, tw, V.height(), alpha) }
 
         lyricRect.set(V.left + pad * 2 + leftW, V.top, V.right - pad, V.bottom)
-        return lyricsOrSchedule(c, lyricRect, t, pos, V.height() * 0.07f, alpha, dt)
+        return lyricsOrSchedule(c, lyricRect, t, pos, min(V.height() * 0.1f, lyricRect.width() * 0.11f), alpha, dt)
     }
 
     private fun narrowLayout(c: Canvas, V: RectF, t: Track, pos: Long, alpha: Int, dt: Float): Boolean {
@@ -163,9 +193,22 @@ class Stage {
         if (t.artist.isNotEmpty()) y = text(c, t.artist, tx, y + art * 0.02f, tw, art * 0.16f, REGULAR, 1, 0xD0FFFFFF.toInt(), alpha)
         val src = listOfNotNull(t.source.ifEmpty { null }, t.label.takeIf { lyricsShown() }).joinToString("  ·  ").uppercase()
         if (src.isNotEmpty()) text(c, src, tx, y + art * 0.04f, tw, art * 0.11f, MEDIUM, 1, accent, alpha, 0.14f)
-        if (t.durationMs > 0) bar(c, V.left + pad, artRect.bottom + pad * 0.6f, V.width() - 2 * pad, max(3f, V.height() * 0.006f), pos, t.durationMs, alpha)
-        lyricRect.set(V.left + pad, artRect.bottom + pad * 1.2f, V.right - pad, V.bottom - pad * 0.4f)
-        return lyricsOrSchedule(c, lyricRect, t, pos, min(V.height() * 0.06f, V.width() * 0.075f), alpha, dt)
+        var top = artRect.bottom + pad * 0.8f
+        if (t.durationMs > 0) {
+            progress(c, V.left + pad, top, V.width() - 2 * pad, V.height(), pos, t.durationMs, alpha)
+            top += V.height() * 0.045f + pad * 0.6f
+        }
+        var bottom = V.bottom - pad * 0.5f
+        val next = state.upNext.firstOrNull()
+        if (next != null && lyricsShown()) {
+            val nh = max(V.height() * 0.06f, density * 40f)
+            p.color = Color.argb((alpha * 0.12f).toInt(), 255, 255, 255)
+            c.drawRect(V.left + pad, bottom - nh - pad * 0.3f, V.right - pad, bottom - nh - pad * 0.3f + max(1f, density), p)
+            upNext(c, next, V.left + pad, bottom - nh, V.width() - 2 * pad, V.height(), alpha)
+            bottom -= nh + pad * 0.5f
+        }
+        lyricRect.set(V.left + pad, top, V.right - pad, bottom)
+        return lyricsOrSchedule(c, lyricRect, t, pos, min(V.height() * 0.085f, V.width() * 0.11f), alpha, dt)
     }
 
     private fun drawArt(c: Canvas, t: Track, r: RectF, alpha: Int) {
@@ -217,7 +260,7 @@ class Stage {
     }
 
     private fun upNext(c: Canvas, n: Track, x: Float, y: Float, width: Float, vh: Float, alpha: Int) {
-        val head = "UP NEXT" + (n.startsInMs?.let { "  ·  ${soonText(it)}" } ?: "")
+        val head = "UP NEXT" + n.timing().ifEmpty { null }?.let { "  ·  $it" }.orEmpty()
         val yy = text(c, head, x, y, width, vh * 0.021f, MEDIUM, 1, accent, alpha, 0.16f)
         text(c, n.line(), x, yy + vh * 0.006f, width, vh * 0.03f, REGULAR, 1, 0xE0FFFFFF.toInt(), alpha)
     }
@@ -232,55 +275,58 @@ class Stage {
     }
 
     private fun lyrics(c: Canvas, r: RectF, l: Lyrics, t: Track, pos: Long, base: Float, alpha: Int, dt: Float): Boolean {
-        @Suppress("NAME_SHADOWING") val base = max(base, density * 24f)
-        val target = if (l.timed) l.index(pos).let { if (it < 0) -0.6f else it.toFloat() } else l.estimate(pos, t.durationMs)
+        @Suppress("NAME_SHADOWING") val base = max(base, density * 28f)
+        val target = if (l.timed) l.index(pos).let { if (it < 0) -0.7f else it.toFloat() } else l.estimate(pos, t.durationMs)
         if (abs(target - scroll) > 6) scroll = target
-        scroll += (target - scroll) * (1 - exp(-dt / 0.16f))
-        val moving = abs(target - scroll) > 0.003f
+        scroll += (target - scroll) * (1 - exp(-dt / 0.2f))
+        val moving = abs(target - scroll) > 0.002f
         if (!moving) scroll = target
+        val f = scroll
 
         val width = r.width()
-        val gap = base * 0.5f
+        val gap = base * 0.38f
+        fun scaleOf(i: Int) = if (!l.timed) 0.8f else 1f - (1f - SMALL) * min(abs(i - f), 1f)
+        fun layOf(i: Int, sc: Float): StaticLayout = lay(l.lines[i].text.ifBlank { "♪" }, when { !l.timed -> width / 0.8f; sc > 0.86f -> width; else -> width / 0.86f }, base, BOLD, 4)
+        val lays = l.lines.indices.map { layOf(it, scaleOf(it)) }
         val tops = FloatArray(l.lines.size)
         val hs = FloatArray(l.lines.size)
         var acc = 0f
-        val lays = l.lines.mapIndexed { i, line ->
-            val lay = lay(line.text.ifBlank { "♪" }, width, base, BOLD, 3)
-            val sp = speakerShown(l, i)
-            val extra = if (sp != null) base * 0.5f else 0f
+        for (i in l.lines.indices) {
+            val sc = scaleOf(i)
+            val extra = if (speakerShown(l, i) != null) base * 0.46f else 0f
             tops[i] = acc + extra
-            hs[i] = lay.height.toFloat()
-            acc += extra + lay.height + gap
-            lay
+            hs[i] = lays[i].height * sc
+            acc += extra + hs[i] + gap * (0.6f + 0.4f * sc)
         }
         fun center(i: Int) = tops[i] + hs[i] / 2
-        val f = scroll
         val cy = when {
             f <= 0f -> center(0) + f * (hs[0] + gap)
             f >= l.lines.size - 1 -> center(l.lines.size - 1)
             else -> { val i = floor(f).toInt(); center(i) + (center(i + 1) - center(i)) * (f - i) }
         }
-        val anchor = r.top + r.height() * 0.42f
-        val dy = anchor - cy
+        val dy = r.top + r.height() * 0.4f - cy
 
         val saved = c.saveLayer(r.left - base, r.top, r.right + base, r.bottom, null)
         for (i in l.lines.indices) {
             val top = tops[i] + dy
             if (top > r.bottom || top + hs[i] < r.top) continue
             val d = abs(i - f)
-            val a = if (!l.timed) 0.82f else if (d < 1) 1f - 0.62f * d else max(0.1f, 0.38f - (d - 1) * 0.09f)
-            val scale = if (!l.timed) 0.92f else 1f - 0.1f * min(d, 1f)
+            val past = i < f
+            var a = if (!l.timed) 0.86f else if (d < 1) 1f - 0.5f * d else max(0.14f, 0.5f - (d - 1) * 0.13f)
+            if (past && l.timed && d >= 0.5f) a *= 0.75f
+            val sc = scaleOf(i)
             speakerShown(l, i)?.let { sp ->
-                text(c, sp.uppercase(), r.left, top - base * 0.5f, width, base * 0.32f, MEDIUM, 1, accent, (alpha * max(a, 0.4f)).toInt(), 0.14f)
+                text(c, sp.uppercase(), r.left, top - base * 0.44f, width, base * 0.3f, MEDIUM, 1, accent, (alpha * max(a, 0.45f)).toInt(), 0.14f)
             }
             val lay = lays[i]
             lay.paint.color = Color.WHITE
             lay.paint.alpha = (alpha * a).toInt()
-            if (l.timed && d < 0.5f) lay.paint.setShadowLayer(base * 0.45f, 0f, 0f, ColorUtils.setAlphaComponent(accent, (alpha * 0.55f * (1 - d * 2)).toInt()))
-            else lay.paint.clearShadowLayer()
+            val lit = if (l.timed) (1 - d * 1.6f).coerceIn(0f, 1f) else 0f
+            if (lit > 0f) lay.paint.setShadowLayer(base * 0.55f, 0f, 0f, ColorUtils.setAlphaComponent(accent, (alpha * 0.7f * lit).toInt()))
+            else lay.paint.setShadowLayer(base * 0.12f, 0f, base * 0.04f, Color.argb((alpha * 0.5f * a).toInt(), 0, 0, 0))
             c.save()
             c.translate(r.left, top)
-            c.scale(scale, scale, 0f, hs[i] / 2)
+            c.scale(sc, sc, 0f, 0f)
             lay.draw(c)
             c.restore()
             lay.paint.clearShadowLayer()
@@ -303,24 +349,29 @@ class Stage {
         return if (i > 0 && l.lines[i - 1].speaker == sp) null else sp
     }
 
+    /** No lyrics on screen: the song is already in the header, so this is what kind of item it is and what follows. */
     private fun schedule(c: Canvas, r: RectF, t: Track, base0: Float, alpha: Int) {
         val base = max(base0, density * 26f)
-        var y = r.top + r.height() * 0.2f
-        val label = (t.label ?: "On air").uppercase()
-        y = text(c, label, r.left, y, r.width(), base * 0.42f, MEDIUM, 1, accent, alpha, 0.18f) + base * 0.2f
-        y = text(c, t.title, r.left, y, r.width(), base * 1.25f, BOLD, 3, Color.WHITE, alpha) + base * 0.1f
-        if (t.artist.isNotEmpty()) y = text(c, t.artist, r.left, y, r.width(), base * 0.6f, REGULAR, 2, 0xD0FFFFFF.toInt(), alpha)
-        if (!state.showLyrics) y = text(c, "Lyrics hidden", r.left, y + base * 0.3f, r.width(), base * 0.36f, REGULAR, 1, 0x80FFFFFF.toInt(), alpha)
-        val next = state.upNext.take(3)
-        if (next.isEmpty() || y > r.bottom - base * 3) return
-        y = max(y + base * 0.8f, r.top + r.height() * 0.56f)
-        y = text(c, "COMING UP", r.left, y, r.width(), base * 0.32f, MEDIUM, 1, 0x90FFFFFF.toInt(), alpha, 0.18f) + base * 0.25f
-        for (n in next) {
-            if (y > r.bottom - base) break
-            p.color = ColorUtils.setAlphaComponent(accent, alpha)
-            c.drawCircle(r.left + base * 0.12f, y + base * 0.3f, base * 0.08f, p)
-            val yy = text(c, n.line(), r.left + base * 0.45f, y, r.width() - base * 0.45f, base * 0.42f, REGULAR, 1, 0xE8FFFFFF.toInt(), alpha)
-            y = text(c, n.timing(), r.left + base * 0.45f, yy, r.width(), base * 0.3f, REGULAR, 1, 0x88FFFFFF.toInt(), alpha) + base * 0.3f
+        var y = r.top + r.height() * 0.08f
+        val label = when {
+            !state.showLyrics -> "Lyrics hidden"
+            t.label != null -> t.label
+            state.lyrics?.lines?.isEmpty() == true -> "No lyrics for this one"
+            else -> "On air"
+        }
+        y = text(c, label, r.left, y, r.width(), base * 0.95f, BOLD, 2, ColorUtils.setAlphaComponent(accent, 235), alpha) + base * 0.9f
+        val next = state.upNext.take(4)
+        if (next.isEmpty()) return
+        y = text(c, "COMING UP", r.left, y, r.width(), base * 0.34f, MEDIUM, 1, 0x90FFFFFF.toInt(), alpha, 0.18f) + base * 0.35f
+        for ((i, n) in next.withIndex()) {
+            if (y > r.bottom - base * 1.4f) break
+            val big = i == 0
+            val size = if (big) base * 0.72f else base * 0.5f
+            p.color = ColorUtils.setAlphaComponent(accent, if (big) alpha else alpha / 2)
+            c.drawCircle(r.left + base * 0.14f, y + size * 0.62f, base * (if (big) 0.11f else 0.08f), p)
+            val yy = text(c, n.line(), r.left + base * 0.5f, y, r.width() - base * 0.5f, size, if (big) BOLD else REGULAR, 2,
+                if (big) Color.WHITE else 0xD8FFFFFF.toInt(), alpha)
+            y = text(c, n.timing(), r.left + base * 0.5f, yy + base * 0.04f, r.width(), base * 0.32f, REGULAR, 1, 0x90FFFFFF.toInt(), alpha) + base * 0.42f
         }
     }
 
@@ -367,6 +418,7 @@ class Stage {
         private val MEDIUM = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         private val REGULAR = Typeface.create("sans-serif", Typeface.NORMAL)
         private const val GOLD = 0xFFE8B04B.toInt()
+        private const val SMALL = 0.66f
 
         fun paletteAccent(b: Bitmap): Int {
             val pal = Palette.from(b).maximumColorCount(16).generate()
