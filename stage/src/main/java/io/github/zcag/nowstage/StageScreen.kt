@@ -5,7 +5,6 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
-import android.view.Choreographer
 import android.view.Surface
 import androidx.car.app.AppManager
 import androidx.car.app.CarContext
@@ -43,7 +42,6 @@ open class StageScreen(
     private var surface: Surface? = null
     private var observing: AutoCloseable? = null
     private var running = false
-    private var queued = false
     private var lastTemplateKey = ""
 
     init { lifecycle.addObserver(this) }
@@ -94,11 +92,9 @@ open class StageScreen(
         }
     }
 
-    private val frame = Choreographer.FrameCallback {
-        queued = false
+    private val frame = Runnable {
         render()
-        if (!running) return@FrameCallback
-        if (stage.animating) frameSoon() else main.postDelayed(::frameSoon, IDLE_MS)
+        if (running) main.postDelayed(::frameSoon, if (stage.animating) FRAME_MS else IDLE_MS)
     }
 
     private fun switchMode() {
@@ -108,10 +104,9 @@ open class StageScreen(
     }
 
     private fun frameSoon() {
-        if (queued || !running) return
-        queued = true
+        if (!running) return
         main.removeCallbacksAndMessages(null)
-        Choreographer.getInstance().postFrameCallback(frame)
+        main.post(frame)
     }
 
     private fun render() {
@@ -157,6 +152,7 @@ open class StageScreen(
 
     companion object {
         const val TAG = "nowstage"
+        private const val FRAME_MS = 16L
         private const val IDLE_MS = 90L
     }
 }

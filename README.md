@@ -49,5 +49,7 @@ untimed lyrics scroll by how far into the track it is, unlit; without lyrics the
 comes next. The background is the art blurred, with two slow-moving accent glows (the accent comes from the art's
 palette unless the host gives one).
 
-Frames: the screen redraws every vsync while a scroll or fade is in flight, otherwise about 11 times a second (enough
-for the progress bar and the glow).
+Frames: the car screen redraws about 60 times a second while a scroll or fade is in flight, otherwise about 11 times a
+second (enough for the progress bar and the glow). It keeps its own timer rather than the phone's vsync (Choreographer):
+once the app's own activity has been open and gone to the background, the phone stops sending it vsync, and the car
+screen froze until the app came back to the front.
