@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -27,6 +28,7 @@ import (
 
 const usage = `lirik: what plays on every player you have, with its lyrics in time.
 
+  lirik [now]            what plays now (lirik now -h for the stream and print modes)
   lirik serve            run the server (web app, API, public page)
   lirik token NAME       make an API token called NAME and print it
   lirik backup FILE      write a consistent copy of the database to FILE
@@ -40,11 +42,22 @@ Settings come from flags or the environment:
 `
 
 func main() {
-	if len(os.Args) < 2 {
-		fmt.Print(usage)
-		os.Exit(2)
+	cmd, args := "now", os.Args[1:]
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		cmd, args = args[0], args[1:]
 	}
-	cmd, args := os.Args[1], os.Args[2:]
+	if cmd == "help" || slices.Contains(args, "-h") && cmd != "now" {
+		fmt.Print(usage)
+		return
+	}
+	if cmd == "now" {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		if err := runNow(ctx, args); err != nil {
+			fail(err)
+		}
+		return
+	}
 	fs := flag.NewFlagSet(cmd, flag.ExitOnError)
 	home, _ := os.UserHomeDir()
 	addr := fs.String("addr", env("LIRIK_ADDR", ":8740"), "")
