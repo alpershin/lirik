@@ -2,7 +2,9 @@ package hub
 
 import (
 	"context"
+	"maps"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -83,14 +85,25 @@ func TestOwnLyricsWinAndCloseTheList(t *testing.T) {
 		t.Fatalf("list %+v", l)
 	}
 	own := h.Own()
-	if len(own) != 1 || own[0].Title != p.Track.Title || !own[0].Lyrics.Synced || len(own[0].Lyrics.Lines) != 1 {
+	if len(own) != 1 || own[0].Title != p.Track.Title || !own[0].Lyrics.Synced || len(own[0].Lyrics.Lines) != 1 ||
+		own[0].Link != p.Track.Link || own[0].Player != p.Player {
 		t.Fatalf("own %+v", own)
 	}
+	made := now.Track{Title: "Made Up Song", Artists: []string{"Nobody"}, DurationMs: 200000}
 	if _, err := h.SetLyrics(ctx, Given{Song: Song{Title: "Made Up Song", Artist: "Nobody", DurationMs: 200000}, Text: "Plain words"}, "me"); err != nil {
 		t.Fatal(err)
 	}
 	if own := h.Own(); len(own) != 2 || own[0].Lyrics.At.Before(own[1].Lyrics.At) {
 		t.Fatalf("own %+v", own)
+	}
+	made.DurationMs, made.Link = 200900, "https://example.com/songs/made-up"
+	h.heard(made, "Demo")
+	stored, err := h.Store.OwnLyrics(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(slices.Collect(maps.Values(stored)), func(o store.Own) bool { return o.Link == made.Link && o.Player == "Demo" }) {
+		t.Fatalf("not noted where it was heard: %+v", stored)
 	}
 	if _, err := h.SetLyrics(ctx, Given{Song: Song{Title: "Made Up Song", Artist: "Nobody", DurationMs: 200000}}, "me"); err != nil {
 		t.Fatal(err)

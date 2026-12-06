@@ -301,7 +301,7 @@ func (h *Hub) SetLyrics(ctx context.Context, g Given, by string) (*now.Lyrics, e
 	if g.Session != "" && strings.TrimSpace(g.Title) == "" {
 		return nil, fmt.Errorf("%w: a session needs the title it plays", ErrInvalid)
 	}
-	t, _, err := h.track(g.Song)
+	t, player, err := h.track(g.Song)
 	if err != nil {
 		return nil, err
 	}
@@ -321,9 +321,21 @@ func (h *Hub) SetLyrics(ctx context.Context, g Given, by string) (*now.Lyrics, e
 		}
 	}
 	k := lyricsKey(t)
-	o := store.Own{Title: t.Title, Artist: strings.Join(t.Artists, ", "), DurationMs: t.DurationMs, Lyrics: l}
+	o := store.Own{Title: t.Title, Artist: strings.Join(t.Artists, ", "), Album: t.Album, DurationMs: t.DurationMs, AudioMs: t.AudioMs,
+		Link: t.Link, Player: player, Lyrics: l}
 	h.mu.Lock()
 	drop := h.lyr.ownKeys(t)
+	if o.Link == "" {
+		for _, d := range drop {
+			if had := h.lyr.own[d]; had.Link != "" {
+				o.Album, o.AudioMs, o.Link, o.Player = cmp.Or(o.Album, had.Album), cmp.Or(o.AudioMs, had.AudioMs), had.Link, had.Player
+				break
+			}
+		}
+	}
+	if f := h.lyr.flagFor(t); o.Link == "" && f != nil && f.Link != "" {
+		o.Album, o.AudioMs, o.Link, o.Player = cmp.Or(o.Album, f.Album), cmp.Or(o.AudioMs, f.AudioMs), f.Link, f.Player
+	}
 	h.mu.Unlock()
 	if l == nil {
 		err = h.Store.DropOwnLyrics(ctx, drop...)
@@ -361,11 +373,16 @@ func (h *Hub) OwnLyrics(s Song) (*now.Lyrics, error) {
 	return h.lyr.ownFor(t), nil
 }
 
-// OwnSong is a song with the lyrics given for it.
+// OwnSong is a song with the lyrics given for it, and where it was heard
+// (Link and Player) when lirik knows.
 type OwnSong struct {
 	Title      string      `json:"title"`
 	Artist     string      `json:"artist,omitempty"`
+	Album      string      `json:"album,omitempty"`
 	DurationMs int64       `json:"durationMs,omitempty"`
+	AudioMs    int64       `json:"audioMs,omitempty"`
+	Link       string      `json:"link,omitempty"`
+	Player     string      `json:"player,omitempty"`
 	Lyrics     *now.Lyrics `json:"lyrics"`
 }
 
@@ -374,13 +391,36 @@ func (h *Hub) Own() []OwnSong {
 	h.mu.Lock()
 	out := make([]OwnSong, 0, len(h.lyr.own))
 	for _, o := range h.lyr.own {
-		out = append(out, OwnSong{o.Title, o.Artist, o.DurationMs, o.Lyrics})
+		out = append(out, OwnSong{o.Title, o.Artist, o.Album, o.DurationMs, o.AudioMs, o.Link, o.Player, o.Lyrics})
 	}
 	h.mu.Unlock()
 	slices.SortFunc(out, func(x, y OwnSong) int {
 		return cmp.Or(y.Lyrics.At.Compare(x.Lyrics.At), strings.Compare(x.Title, y.Title), strings.Compare(x.Artist, y.Artist))
 	})
 	return out
+}
+
+// heard notes where a song given lyrics plays, for those that do not
+// know yet.
+func (h *Hub) heard(t now.Track, player string) {
+	if t.Link == "" {
+		return
+	}
+	h.mu.Lock()
+	noted := map[string]store.Own{}
+	for _, k := range h.lyr.ownKeys(t) {
+		if o := h.lyr.own[k]; o.Link == "" {
+			o.Album, o.AudioMs, o.Link, o.Player = cmp.Or(o.Album, t.Album), cmp.Or(o.AudioMs, t.AudioMs), t.Link, player
+			h.lyr.own[k] = o
+			noted[k] = o
+		}
+	}
+	h.mu.Unlock()
+	for k, o := range noted {
+		if err := h.Store.HeardOwn(h.ctx, k, o); err != nil {
+			h.Log.Warn("note where own lyrics were heard", "err", err)
+		}
+	}
 }
 
 // FlagRequest puts a song on the lyrics list: Problem is missing, words,

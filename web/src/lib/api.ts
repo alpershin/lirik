@@ -198,7 +198,11 @@ export interface ListEntry extends LyricsFlag {
 export interface OwnSong {
   title: string
   artist?: string
+  album?: string
   durationMs?: number
+  audioMs?: number
+  link?: string
+  player?: string
   lyrics: Lyrics
 }
 

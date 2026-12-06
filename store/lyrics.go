@@ -48,14 +48,17 @@ func (s *Store) PutLyrics(ctx context.Context, key string, l *now.Lyrics, at tim
 
 // Own is lyrics the user gave for a song: they win over the player's and a
 // lookup, and never expire.
+// Album, AudioMs, Link and Player are where the song was heard, when
+// known.
 type Own struct {
-	Title, Artist string
-	DurationMs    int64
-	Lyrics        *now.Lyrics
+	Title, Artist, Album string
+	DurationMs, AudioMs  int64
+	Link, Player         string
+	Lyrics               *now.Lyrics
 }
 
 func (s *Store) OwnLyrics(ctx context.Context) (map[string]Own, error) {
-	rows, err := s.r.QueryContext(ctx, `SELECT key, title, artist, duration_ms, lyrics FROM lyrics_own`)
+	rows, err := s.r.QueryContext(ctx, `SELECT key, title, artist, album, duration_ms, audio_ms, link, player, lyrics FROM lyrics_own`)
 	if err != nil {
 		return nil, err
 	}
@@ -64,7 +67,7 @@ func (s *Store) OwnLyrics(ctx context.Context) (map[string]Own, error) {
 	for rows.Next() {
 		var k, body string
 		var o Own
-		if err := rows.Scan(&k, &o.Title, &o.Artist, &o.DurationMs, &body); err != nil {
+		if err := rows.Scan(&k, &o.Title, &o.Artist, &o.Album, &o.DurationMs, &o.AudioMs, &o.Link, &o.Player, &body); err != nil {
 			return nil, err
 		}
 		o.Lyrics = &now.Lyrics{}
@@ -85,11 +88,18 @@ func (s *Store) PutOwnLyrics(ctx context.Context, key string, o Own, drop ...str
 		if err := dropOwn(ctx, t, drop); err != nil {
 			return err
 		}
-		_, err := t.ExecContext(ctx, `INSERT INTO lyrics_own (key, title, artist, duration_ms, lyrics, set_at) VALUES (?, ?, ?, ?, ?, ?)
-			ON CONFLICT DO UPDATE SET title = excluded.title, artist = excluded.artist, duration_ms = excluded.duration_ms, lyrics = excluded.lyrics, set_at = excluded.set_at`,
-			key, o.Title, o.Artist, o.DurationMs, string(b), ms(time.Now()))
+		_, err := t.ExecContext(ctx, `INSERT INTO lyrics_own (key, title, artist, album, duration_ms, audio_ms, link, player, lyrics, set_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			ON CONFLICT DO UPDATE SET title = excluded.title, artist = excluded.artist, album = excluded.album, duration_ms = excluded.duration_ms,
+			audio_ms = excluded.audio_ms, link = excluded.link, player = excluded.player, lyrics = excluded.lyrics, set_at = excluded.set_at`,
+			key, o.Title, o.Artist, o.Album, o.DurationMs, o.AudioMs, o.Link, o.Player, string(b), ms(time.Now()))
 		return err
 	})
+}
+
+// HeardOwn notes where the song under key was heard.
+func (s *Store) HeardOwn(ctx context.Context, key string, o Own) error {
+	_, err := s.w.ExecContext(ctx, `UPDATE lyrics_own SET album = ?, audio_ms = ?, link = ?, player = ? WHERE key = ?`, o.Album, o.AudioMs, o.Link, o.Player, key)
+	return err
 }
 
 func (s *Store) DropOwnLyrics(ctx context.Context, keys ...string) error {

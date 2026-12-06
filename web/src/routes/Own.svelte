@@ -79,7 +79,7 @@
           <span class="tag" class:synced={s.lyrics.synced}>{s.lyrics.synced ? 'Synced' : 'Plain'}</span>
         </div>
         <p class="meta muted">
-          {s.lyrics.lines.length} lines{s.lyrics.source ? ' · ' + s.lyrics.source : ''}{s.lyrics.at ? ' · ' + when(s.lyrics.at) : ''}
+          {s.player ? 'On ' + s.player + ' · ' : ''}{s.lyrics.lines.length} lines{s.lyrics.source ? ' · ' + s.lyrics.source : ''}{s.lyrics.at ? ' · ' + when(s.lyrics.at) : ''}
         </p>
         {#if s.lyrics.note}<p class="note">{s.lyrics.note}</p>{/if}
       </button>
@@ -93,7 +93,13 @@
     <div class="detail">
       <dl>
         <dt>Artist</dt><dd>{s.artist || '-'}</dd>
-        <dt>Length</dt><dd class="tnum">{s.durationMs ? fmtTime(s.durationMs) : '-'}</dd>
+        {#if s.album}<dt>Album</dt><dd>{s.album}</dd>{/if}
+        <dt>Length</dt>
+        <dd class="tnum">{s.durationMs ? fmtTime(s.durationMs) : '-'}{s.audioMs ? ` (song ${fmtTime(s.audioMs)})` : ''}</dd>
+        <dt>Heard on</dt>
+        <dd>
+          {#if s.link}<a href={s.link} target="_blank" rel="noreferrer">{s.player || host(s.link)}</a>{:else}{s.player || 'Not known yet'}{/if}
+        </dd>
         <dt>Lyrics</dt><dd>{s.lyrics.synced ? 'Synced' : 'Plain'}, {s.lyrics.lines.length} lines</dd>
         <dt>Source</dt>
         <dd>

@@ -59,6 +59,7 @@ func (h *Hub) logPlays(source int64, kind string, sessions []now.Session, t time
 				op = newPlay(source, kind, s, t)
 				l.open[k] = op
 				h.savePlay(op, t)
+				go h.heard(s.Track, s.Player)
 			}
 			continue
 		}
