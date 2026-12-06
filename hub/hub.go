@@ -54,10 +54,12 @@ const (
 )
 
 type Hub struct {
-	Store  *store.Store
-	Log    *slog.Logger
-	HTTP   *http.Client
-	Lyrics lyrics.Client
+	Store *store.Store
+	Log   *slog.Logger
+	HTTP  *http.Client
+	// ArtHTTP fetches covers; by default only from public addresses.
+	ArtHTTP *http.Client
+	Lyrics  lyrics.Client
 	// ArtPath is where covers are served, followed by their id.
 	ArtPath string
 	// PublicURL is the server's external address, for sources that sign in

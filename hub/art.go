@@ -8,8 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/zcag/lirik/art"
@@ -86,7 +88,7 @@ func (h *Hub) Art(ctx context.Context, id string) ([]byte, string, error) {
 }
 
 func (h *Hub) fetchArt(ctx context.Context, id, u string) ([]byte, string, error) {
-	b, err := readArt(ctx, h.HTTP, u)
+	b, err := readArt(ctx, h.artHTTP(), u)
 	if err != nil {
 		return nil, "", err
 	}
@@ -115,6 +117,42 @@ func (h *Hub) fetchArt(ctx context.Context, id, u string) ([]byte, string, error
 		h.changed()
 	}
 	return b, mime, nil
+}
+
+var errPrivate = errors.New("art: refusing an address on a private network")
+
+// publicHTTP reaches only public addresses: a cover's address comes from a
+// player's report and must not reach into the user's own network.
+var publicHTTP = &http.Client{
+	Timeout: artTimeout,
+	Transport: &http.Transport{
+		DialContext: (&net.Dialer{Timeout: 10 * time.Second, Control: func(_, address string, _ syscall.RawConn) error {
+			host, _, err := net.SplitHostPort(address)
+			if err != nil {
+				return err
+			}
+			if ip := net.ParseIP(host); ip == nil || !public(ip) {
+				return errPrivate
+			}
+			return nil
+		}}).DialContext,
+	},
+}
+
+func public(ip net.IP) bool {
+	v4 := ip.To4()
+	cgnat := v4 != nil && v4[0] == 100 && v4[1]&0xc0 == 64
+	return !(ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() ||
+		ip.IsMulticast() || ip.IsInterfaceLocalMulticast() || cgnat)
+}
+
+// artHTTP is the client covers are fetched with: public addresses only,
+// unless the hub was given its own (tests).
+func (h *Hub) artHTTP() *http.Client {
+	if h.ArtHTTP != nil {
+		return h.ArtHTTP
+	}
+	return publicHTTP
 }
 
 // readArt fetches a cover from a public address, or reads it out of a
