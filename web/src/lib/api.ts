@@ -1,0 +1,243 @@
+export class ApiError extends Error {
+  constructor(public status: number, message: string) {
+    super(message)
+  }
+}
+
+export async function req<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const res = await fetch(path, {
+    method,
+    headers: body === undefined ? {} : { 'content-type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    credentials: 'same-origin',
+  })
+  if (!res.ok) {
+    const msg = await res.json().then((j) => j.error as string).catch(() => res.statusText)
+    throw new ApiError(res.status, msg || res.statusText)
+  }
+  return res.status === 204 ? (undefined as T) : ((await res.json()) as T)
+}
+
+export type MediaOp = 'play' | 'pause' | 'next' | 'previous' | 'seek' | 'volume' | 'shuffle' | 'repeat'
+export type Repeat = 'off' | 'all' | 'one'
+
+export interface LyricLine {
+  at: number
+  text: string
+}
+
+export interface Lyrics {
+  synced: boolean
+  instrumental?: boolean
+  lines: LyricLine[]
+  source?: string
+  origin?: 'player' | 'lookup' | 'manual'
+  url?: string
+  record?: string
+  match?: string
+  note?: string
+  at?: string
+}
+
+export type LyricsProblem = 'missing' | 'words' | 'timing' | 'other'
+
+// LyricsFlag is the user's mark that a track's lyrics are missing or wrong,
+// open until an agent fixes them or someone resolves it.
+export interface LyricsFlag {
+  id: number
+  title: string
+  artist?: string
+  problem: LyricsProblem
+  note?: string
+  atMs?: number
+  by?: string
+  at: string
+}
+
+// FlagLyrics marks the lyrics of the session key names, or clears its flag
+// when problem is null.
+export type FlagLyrics = (key: string, f: { title: string; problem: LyricsProblem; note?: string; atMs?: number } | null) => Promise<void>
+
+export interface Track {
+  id?: string
+  kind?: 'track' | 'episode' | 'ad' | 'talk'
+  title: string
+  artists?: string[]
+  album?: string
+  durationMs?: number
+  audioMs?: number
+  link?: string
+}
+
+export interface Playing {
+  key: string
+  sourceId: number
+  source: string
+  id: string
+  player: string
+  device?: string
+  deviceKind?: string
+  track: Track
+  playing: boolean
+  positionMs: number
+  at: string
+  volume?: number
+  shuffle?: boolean
+  repeat?: Repeat
+  from?: { kind: string; name?: string; link?: string }
+  can: MediaOp[]
+  art?: string
+  artColor?: string
+  lyrics?: Lyrics
+  lyricsState: 'found' | 'none' | 'looking'
+  lyricsFlag?: LyricsFlag
+}
+
+export interface PlayerView {
+  sessions: Playing[]
+  now: string
+}
+
+export interface MediaCommand {
+  op: MediaOp
+  positionMs?: number
+  volume?: number
+  shuffle?: boolean
+  repeat?: Repeat
+}
+
+// NOW_PLAYING is where lirik serves the public page of what plays.
+export const NOW_PLAYING = '/nowplaying'
+
+export interface PlayerShare {
+  on: boolean
+  passcode: boolean
+  controls: boolean
+}
+
+// PlayerPage is what that page gets: the player when open, else that it
+// asks for the passcode or that it is off; controls is 'on' while it holds
+// the controls, 'ask' while they wait behind a passcode.
+export interface PlayerPage {
+  state: 'open' | 'locked' | 'off'
+  view?: PlayerView
+  controls?: 'on' | 'ask'
+}
+
+export interface Field {
+  name: string
+  label: string
+  type: 'text' | 'secret'
+  required?: boolean
+  placeholder?: string
+  help?: string
+}
+
+export interface Kind {
+  name: string
+  label: string
+  description: string
+  setup?: { message: string; fields: Field[] }
+}
+
+export interface Source {
+  id: number
+  kind: string
+  label: string
+  enabled: boolean
+  createdAt: string
+  name: string
+  state: 'connected' | 'waiting' | 'failed' | 'off'
+  detail?: string
+  setup?: { message: string; fields: Field[] }
+  hook?: boolean
+}
+
+export interface Play {
+  id: number
+  sourceId: number
+  sourceKind: string
+  player: string
+  device?: string
+  deviceKind?: string
+  kind: string
+  title: string
+  artists: string[]
+  album?: string
+  durationMs?: number
+  link?: string
+  art?: string
+  fromKind?: string
+  fromName?: string
+  startedAt: string
+  endedAt?: string
+  listenedMs: number
+}
+
+export interface Top {
+  title?: string
+  artists?: string[]
+  artist?: string
+  art?: string
+  plays: number
+  listenedMs: number
+}
+
+export interface ListEntry extends LyricsFlag {
+  album?: string
+  durationMs?: number
+  audioMs?: number
+  link?: string
+  player?: string
+  shown?: Lyrics
+  resolvedAt?: string
+  resolvedBy?: string
+  resolution?: string
+}
+
+export interface Token {
+  id: number
+  name: string
+  createdAt: string
+  usedAt?: string
+}
+
+const q = (o: Record<string, string | undefined>) => {
+  const p = new URLSearchParams()
+  for (const [k, v] of Object.entries(o)) if (v) p.set(k, v)
+  const s = p.toString()
+  return s ? '?' + s : ''
+}
+
+export const api = {
+  me: () => req<{ owner: boolean }>('GET', '/api/v1/me'),
+  login: (token: string) => req<void>('POST', '/api/v1/login', { token }),
+  logout: () => req<void>('POST', '/api/v1/logout', {}),
+  kinds: () => req<Kind[]>('GET', '/api/v1/kinds'),
+  sources: () => req<Source[]>('GET', '/api/v1/sources'),
+  addSource: (kind: string, label?: string) => req<{ id: number }>('POST', '/api/v1/sources', { kind, label }),
+  updateSource: (id: number, p: { label?: string; enabled?: boolean }) => req<void>('PATCH', `/api/v1/sources/${id}`, p),
+  removeSource: (id: number) => req<void>('DELETE', `/api/v1/sources/${id}`),
+  setup: (id: number, input: Record<string, string>) => req<void>('POST', `/api/v1/sources/${id}/setup`, input),
+  hook: (id: number) => req<{ path: string; secret: string }>('GET', `/api/v1/sources/${id}/hook`),
+  history: (since?: string, until?: string) => req<{ plays: Play[] }>('GET', '/api/v1/history' + q({ since, until })),
+  top: (since?: string, until?: string) => req<{ songs: Top[]; artists: Top[] }>('GET', '/api/v1/history/top' + q({ since, until })),
+  list: (all = false) => req<{ flags: ListEntry[] }>('GET', '/api/v1/lyrics/list' + (all ? '?all=true' : '')),
+  resolve: (id: number, resolution: string) => req<void>('POST', `/api/v1/lyrics/list/${id}/resolve`, { resolution }),
+  tokens: () => req<Token[]>('GET', '/api/v1/tokens'),
+  newToken: (name: string) => req<{ token: string }>('POST', '/api/v1/tokens', { name }),
+  removeToken: (id: number) => req<void>('DELETE', `/api/v1/tokens/${id}`),
+}
+
+export const playerApi = {
+  get: () => req<PlayerView>('GET', '/api/v1/player'),
+  refresh: () => req<void>('POST', '/api/v1/player/refresh', {}),
+  control: (session: string, c: MediaCommand) => req<void>('POST', '/api/v1/player/control', { session, ...c }),
+  share: () => req<PlayerShare>('GET', '/api/v1/share'),
+  setShare: (r: { passcode?: string; controlPasscode?: string }) => req<PlayerShare>('PUT', '/api/v1/share', r),
+  stopShare: () => req<void>('DELETE', '/api/v1/share'),
+  unlockShared: (passcode: string) => req<{ key: string; control?: string }>('POST', `${NOW_PLAYING}/unlock`, { passcode }),
+  controlShared: (control: string, c: MediaCommand) => req<void>('POST', `${NOW_PLAYING}/control`, { control, ...c }),
+  flag: ((session, f) => (f ? req<void>('POST', '/api/v1/lyrics/list', { session, ...f }) : req<void>('DELETE', '/api/v1/lyrics/list', { session }))) as FlagLyrics,
+  flagShared: (control: string): FlagLyrics => (_, f) => req<void>('POST', `${NOW_PLAYING}/flag`, f ? { control, ...f } : { control, clear: true }),
+}
