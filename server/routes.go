@@ -254,6 +254,7 @@ func (s *Server) routes() {
 		return map[string]bool{"owner": ok}, nil
 	})
 
+	s.mcpRoutes()
 	s.publicRoutes()
 	s.webRoutes()
 }
