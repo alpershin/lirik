@@ -1,0 +1,24 @@
+:root {
+  color-scheme: light dark;
+  --fg: #1c1b1f;
+  --muted: #6b6870;
+  --bg: #fff;
+  --line: #e4e1e8;
+  --accent: #8b5cf6;
+  --bad: #c2410c;
+  font: 13px/1.45 system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --fg: #ecebef; --muted: #a09da6; --bg: #1d1c20; --line: #36343b; --bad: #fb923c; }
+}
+body { margin: 0; padding: 14px; color: var(--fg); background: var(--bg); }
+h1 { font-size: 14px; margin: 0 0 10px; }
+label { display: block; margin: 10px 0 3px; font-weight: 600; }
+input { box-sizing: border-box; width: 100%; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: inherit; font: inherit; }
+button { padding: 5px 10px; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.hint, .muted { color: var(--muted); }
+.hint { margin-top: 3px; font-size: 12px; }
+.bad { color: var(--bad); }
+.row { display: flex; gap: 6px; align-items: center; margin-top: 8px; }
+a { color: var(--accent); }

@@ -1,0 +1,654 @@
+:host {
+  all: initial;
+  display: block;
+  --ink: #fbf9f7;
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --push: cubic-bezier(0.3, 1.4, 0.5, 1);
+  font-family: 'YouTube Sans', Roboto, 'Segoe UI', system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+:host([data-lirik-stage='panel']) {
+  margin: 0 0 16px;
+}
+:host([data-lirik-stage='overlay']) {
+  position: absolute;
+  inset: 0;
+  z-index: 38;
+  pointer-events: none;
+}
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+[hidden] {
+  display: none !important;
+}
+
+/* The panel beside the video */
+
+.card {
+  --tint: #6d4bd8;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: 16px;
+  color: var(--ink);
+  background:
+    radial-gradient(130% 90% at 0% 0%, color-mix(in oklab, var(--tint) 62%, #08070a) 0%, transparent 62%),
+    radial-gradient(90% 70% at 100% 100%, color-mix(in oklab, var(--tint) 30%, #08070a) 0%, transparent 70%),
+    #0d0c10;
+  box-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 0.06),
+    0 18px 48px -22px color-mix(in oklab, var(--tint) 75%, transparent);
+  transition: background 900ms var(--ease), box-shadow 900ms var(--ease);
+}
+.ambient {
+  position: absolute;
+  inset: -30%;
+  z-index: -1;
+  opacity: 0.32;
+  filter: blur(56px) saturate(1.5);
+  pointer-events: none;
+}
+.ambient img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  animation: drift 38s ease-in-out infinite alternate;
+}
+.card.paused .ambient img {
+  animation-play-state: paused;
+}
+@keyframes drift {
+  from { transform: scale(1) rotate(0deg); }
+  to { transform: scale(1.25) rotate(14deg); }
+}
+
+header {
+  display: grid;
+  grid-template-columns: 56px 1fr auto;
+  gap: 14px;
+  align-items: center;
+  padding: 16px 16px 12px;
+}
+.cover {
+  width: 56px;
+  height: 56px;
+  border-radius: 10px;
+  object-fit: cover;
+  background: rgb(255 255 255 / 0.08);
+  box-shadow: 0 8px 22px -8px rgb(0 0 0 / 0.7), inset 0 0 0 1px rgb(255 255 255 / 0.08);
+}
+.meta {
+  min-width: 0;
+}
+.title {
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sub {
+  margin-top: 2px;
+  font-size: 13px;
+  color: color-mix(in oklab, var(--ink) 66%, transparent);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lirik {
+  position: relative;
+  display: block;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  opacity: 0.92;
+  transition: transform 200ms var(--push), opacity 200ms;
+}
+.lirik[href]:hover {
+  transform: scale(1.08);
+  opacity: 1;
+}
+.lirik svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.dot {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #4ade80;
+  box-shadow: 0 0 0 2px #0d0c10;
+}
+.lirik.off .dot {
+  background: #fb923c;
+}
+
+.progress {
+  height: 2px;
+  margin: 0 16px;
+  border-radius: 2px;
+  background: rgb(255 255 255 / 0.1);
+  overflow: hidden;
+}
+.progress i {
+  display: block;
+  height: 100%;
+  transform-origin: left;
+  transform: scaleX(0);
+  background: color-mix(in oklab, var(--tint) 40%, var(--ink));
+}
+
+.body {
+  position: relative;
+  height: 340px;
+  padding: 0 18px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  transition: height 380ms var(--ease), opacity 300ms;
+}
+.body::-webkit-scrollbar {
+  display: none;
+}
+.card.folded .body {
+  height: 0;
+  opacity: 0;
+}
+.card.folded .fold svg {
+  transform: rotate(180deg);
+}
+.card.ad .body {
+  opacity: 0.25;
+  filter: blur(2px);
+}
+.body.synced {
+  mask-image: linear-gradient(to bottom, transparent 0, #000 16%, #000 76%, transparent 100%);
+}
+.pad.top {
+  height: 30%;
+}
+.pad.bottom {
+  height: 62%;
+}
+
+.line {
+  display: block;
+  width: 100%;
+  padding: 7px 0;
+  text-align: left;
+  font-size: 22px;
+  font-weight: 760;
+  line-height: 1.18;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+  color: color-mix(in oklab, var(--ink) 36%, transparent);
+  transform: scale(0.965);
+  transform-origin: left center;
+  transition:
+    color 420ms var(--ease),
+    transform 640ms var(--push),
+    filter 640ms var(--ease),
+    opacity 640ms var(--ease);
+}
+.line:disabled {
+  cursor: default;
+}
+.line.sung {
+  color: color-mix(in oklab, var(--ink) 48%, transparent);
+}
+.line.soft {
+  filter: blur(calc(var(--far, 0) * 0.5px));
+  opacity: 0.8;
+}
+.line.active {
+  transform: scale(1);
+  color: var(--ink);
+}
+.line.active .words {
+  --fill: 0;
+  background: linear-gradient(90deg, var(--ink) calc(var(--fill) * 100%), color-mix(in oklab, var(--ink) 60%, transparent) calc(var(--fill) * 100% + 12%));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  text-shadow: 0 0 26px color-mix(in oklab, var(--tint) 45%, transparent);
+}
+.line.next {
+  color: color-mix(in oklab, var(--ink) 72%, transparent);
+  transform: scale(0.985);
+  filter: none;
+  opacity: 1;
+}
+.line:not(:disabled):not(.active):hover {
+  color: color-mix(in oklab, var(--ink) 76%, transparent);
+  filter: none;
+  opacity: 1;
+}
+
+.intro,
+.breath {
+  height: 0;
+  overflow: hidden;
+  opacity: 0;
+  transition: height 640ms var(--ease), opacity 420ms var(--ease);
+}
+.intro.on,
+.breath.active {
+  height: 44px;
+  opacity: 1;
+}
+.intro {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.count {
+  font-size: 13px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  color: color-mix(in oklab, var(--ink) 50%, transparent);
+}
+.dots {
+  display: inline-flex;
+  gap: 8px;
+  padding: 14px 0;
+}
+.dots i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--ink);
+  animation: breathe 1.8s ease-in-out infinite;
+}
+.dots i:nth-child(2) { animation-delay: 0.3s; }
+.dots i:nth-child(3) { animation-delay: 0.6s; }
+@keyframes breathe {
+  0%, 100% { transform: scale(0.6); opacity: 0.35; }
+  50% { transform: scale(1); opacity: 1; }
+}
+
+.plain {
+  padding-top: 12px;
+  padding-bottom: 24px;
+  mask-image: linear-gradient(to bottom, #000 85%, transparent);
+}
+.pline {
+  margin: 0;
+  padding: 3px 0;
+  font-size: 16px;
+  font-weight: 620;
+  line-height: 1.4;
+  color: color-mix(in oklab, var(--ink) 84%, transparent);
+}
+
+.state {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 14px;
+  color: color-mix(in oklab, var(--ink) 58%, transparent);
+  font-size: 16px;
+  font-weight: 650;
+}
+.state p {
+  margin: 0;
+}
+.pill {
+  padding: 7px 14px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  background: rgb(255 255 255 / 0.12);
+  transition: background 160ms;
+}
+.pill:hover {
+  background: rgb(255 255 255 / 0.2);
+}
+.pills {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+.pill.flagged {
+  background: color-mix(in oklab, #e8590c 55%, transparent);
+}
+.eq {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  height: 28px;
+}
+.eq i {
+  width: 5px;
+  height: 100%;
+  border-radius: 3px;
+  background: color-mix(in oklab, var(--tint) 30%, var(--ink));
+  transform-origin: bottom;
+  animation: eq 1.1s ease-in-out infinite alternate;
+}
+.eq i:nth-child(2) { animation-delay: -0.4s; }
+.eq i:nth-child(3) { animation-delay: -0.8s; }
+.eq i:nth-child(4) { animation-delay: -0.2s; }
+.card.paused .eq i {
+  animation-play-state: paused;
+}
+@keyframes eq {
+  from { transform: scaleY(0.25); }
+  to { transform: scaleY(1); }
+}
+.looking {
+  display: grid;
+  align-content: center;
+  gap: 14px;
+}
+.looking span {
+  display: block;
+  height: 22px;
+  width: 82%;
+  border-radius: 8px;
+  background: rgb(255 255 255 / 0.1);
+  animation: breathe 1.8s ease-in-out infinite;
+}
+.looking span:nth-child(2) { width: 62%; animation-delay: 0.2s; }
+.looking span:nth-child(3) { width: 72%; animation-delay: 0.4s; }
+
+footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px 12px 16px;
+  border-top: 1px solid rgb(255 255 255 / 0.06);
+}
+.credit {
+  min-width: 0;
+  font-size: 11.5px;
+  color: color-mix(in oklab, var(--ink) 52%, transparent);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+  transition: color 160ms;
+}
+.credit:hover {
+  color: var(--ink);
+}
+.tools {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+.tools > :not(.flag-toggle) {
+  opacity: 0;
+  transition: opacity 200ms var(--ease);
+}
+.card:hover .tools > *,
+.tools:focus-within > * {
+  opacity: 1;
+}
+.icon {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  color: color-mix(in oklab, var(--ink) 58%, transparent);
+  transition: color 160ms, background 160ms;
+}
+.icon:hover {
+  color: var(--ink);
+  background: rgb(255 255 255 / 0.08);
+}
+.icon svg {
+  width: 18px;
+  height: 18px;
+  transition: transform 300ms var(--ease);
+}
+.overlay-toggle.on {
+  color: var(--ink);
+  background: color-mix(in oklab, var(--tint) 40%, transparent);
+}
+
+.flag-toggle.on {
+  color: var(--ink);
+  background: color-mix(in oklab, #e8590c 55%, transparent);
+}
+.flagbox {
+  display: grid;
+  gap: 10px;
+  margin: 0 12px 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  font-size: 12.5px;
+  background: rgb(0 0 0 / 0.32);
+  color: var(--ink);
+}
+.flaghead {
+  margin: 0;
+  font-weight: 650;
+}
+.problems {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.chip {
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+  background: rgb(255 255 255 / 0.1);
+  transition: background 160ms;
+}
+.chip:hover {
+  background: rgb(255 255 255 / 0.18);
+}
+.chip.on {
+  background: var(--ink);
+  color: #111;
+}
+.flagbox .note {
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid rgb(255 255 255 / 0.16);
+  background: rgb(255 255 255 / 0.06);
+  color: var(--ink);
+  font: inherit;
+  outline: none;
+}
+.flagbox .note:focus {
+  border-color: color-mix(in oklab, var(--tint) 60%, white);
+}
+.flagbox .at {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: color-mix(in oklab, var(--ink) 75%, transparent);
+}
+.flagbox .row {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.flagbox .send {
+  background: color-mix(in oklab, var(--tint) 70%, transparent);
+}
+.flagbox button:disabled {
+  opacity: 0.5;
+}
+
+.about {
+  display: grid;
+  gap: 6px;
+  margin: 0 12px 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  font-size: 12px;
+  line-height: 1.4;
+  background: rgb(0 0 0 / 0.32);
+  color: color-mix(in oklab, var(--ink) 80%, transparent);
+}
+.about div {
+  display: grid;
+  grid-template-columns: 82px 1fr;
+  gap: 8px;
+}
+.about b {
+  font-weight: 600;
+  color: color-mix(in oklab, var(--ink) 50%, transparent);
+}
+.about a {
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+/* Waiting for the song */
+
+.card.finding .cover {
+  animation: breathe 1.8s ease-in-out infinite;
+}
+
+/* In YouTube Music's Lyrics tab */
+
+.card.embedded {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+.card.embedded .ambient,
+.card.embedded header,
+.card.embedded .progress,
+.card.embedded .fold {
+  display: none;
+}
+.card.embedded .body,
+.card.embedded.folded .body {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+  opacity: 1;
+  padding: 0 4px;
+}
+.card.embedded .line {
+  font-size: 26px;
+}
+.card.embedded footer {
+  padding: 10px 0 14px;
+}
+
+/* The lyrics on the video */
+
+.ov {
+  --u: 8px;
+  position: absolute;
+  left: 6%;
+  right: 6%;
+  bottom: 7%;
+  display: grid;
+  justify-items: center;
+  gap: calc(var(--u) * 0.6);
+  text-align: center;
+  opacity: 0;
+  transform: translateY(8px);
+  transition: opacity 300ms var(--ease), transform 300ms var(--ease), bottom 260ms var(--ease);
+}
+.ov.on:not(.empty) {
+  opacity: 1;
+  transform: none;
+}
+.ov.controls {
+  bottom: calc(7% + 54px);
+}
+.ov.captions {
+  bottom: auto;
+  top: 7%;
+}
+.cur {
+  max-width: 100%;
+  font-size: clamp(18px, calc(var(--u) * 3.6), 54px);
+  font-weight: 800;
+  line-height: 1.12;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+  filter: drop-shadow(0 2px 3px rgb(0 0 0 / 0.55)) drop-shadow(0 0 18px rgb(0 0 0 / 0.45));
+}
+.cur .words {
+  --fill: 0;
+  background: linear-gradient(90deg, #fff calc(var(--fill) * 100%), rgb(255 255 255 / 0.62) calc(var(--fill) * 100% + 10%));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+.nxt {
+  max-width: 100%;
+  font-size: clamp(12px, calc(var(--u) * 1.9), 28px);
+  font-weight: 700;
+  line-height: 1.2;
+  color: rgb(255 255 255 / 0.6);
+  text-wrap: balance;
+  filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.7));
+}
+.ov.preview .nxt {
+  font-size: clamp(14px, calc(var(--u) * 2.4), 34px);
+  color: rgb(255 255 255 / 0.72);
+}
+.ov.swap .cur {
+  animation: rise 420ms var(--ease);
+}
+.ov.swap .nxt {
+  animation: rise 520ms var(--ease);
+}
+@keyframes rise {
+  from { opacity: 0; transform: translateY(0.4em) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+
+.toast {
+  --u: 8px;
+  position: absolute;
+  top: 6%;
+  left: 50%;
+  padding: 8px 16px;
+  border-radius: 999px;
+  font-size: clamp(12px, calc(var(--u) * 1.5), 18px);
+  font-weight: 650;
+  color: #fff;
+  background: rgb(18 16 22 / 0.78);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 8px 30px -10px rgb(0 0 0 / 0.6);
+  white-space: nowrap;
+  opacity: 0;
+  transform: translate(-50%, -6px);
+  transition: opacity 220ms var(--ease), transform 220ms var(--ease);
+}
+.toast.on {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .line, .intro, .breath, .ov, .body { transition: none; }
+  .ambient img, .dots i, .eq i, .looking span, .ov.swap .cur, .ov.swap .nxt, .card.finding .cover { animation: none; }
+}

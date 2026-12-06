@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>lirik: YouTube now playing</title>
+  <link rel="stylesheet" href="style.css">
+  <style>body { width: 420px; }</style>
+</head>
+<body>
+  <h1>Report to lirik</h1>
+  <form id="form">
+    <label for="hook">Hook address</label>
+    <input id="hook" type="url" required placeholder="https://lirik.example.com/api/v1/hooks/2">
+    <div class="hint">A report hook source's address, from Sources in lirik.</div>
+    <label for="secret">Secret</label>
+    <input id="secret" type="password" required autocomplete="off">
+    <label for="device">This computer's name</label>
+    <input id="device" placeholder="Chrome on Mac">
+    <div class="row"><button class="primary" type="submit">Save</button><span id="status" class="muted"></span></div>
+  </form>
+  <script src="options.js" type="module"></script>
+</body>
+</html>

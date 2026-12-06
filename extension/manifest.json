@@ -1,0 +1,29 @@
+{
+  "manifest_version": 3,
+  "name": "lirik: YouTube now playing",
+  "version": "0.5.1",
+  "description": "Shows what plays on YouTube and YouTube Music in lirik's Now playing, and lirik's lyrics for it beside and over the video.",
+  "minimum_chrome_version": "116",
+  "permissions": ["storage", "scripting", "declarativeNetRequestWithHostAccess"],
+  "host_permissions": ["https://*.youtube.com/*", "https://lrclib.net/*"],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "content_scripts": [
+    {
+      "matches": ["https://www.youtube.com/*", "https://music.youtube.com/*"],
+      "js": ["page.js"],
+      "world": "MAIN",
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://www.youtube.com/*", "https://music.youtube.com/*"],
+      "js": ["relay.js", "stage-lines.js", "stage.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    { "resources": ["stage.css"], "matches": ["https://www.youtube.com/*", "https://music.youtube.com/*"] }
+  ],
+  "action": { "default_popup": "popup.html", "default_title": "lirik: YouTube now playing" },
+  "options_ui": { "page": "options.html", "open_in_tab": false },
+  "icons": { "128": "icon.png" }
+}
