@@ -11,4 +11,4 @@ jobs:
         with: { node-version: 22 }
       - run: cd web && npm ci && npm run build
       - run: make check
-      - run: node --test extension/test/
+      - run: node --test extension/test/*.test.js
