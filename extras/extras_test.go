@@ -3,6 +3,7 @@ package extras
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -72,5 +73,29 @@ func TestKeyAndApply(t *testing.T) {
 	got := Apply(l, m, now.Extras{State: "ready"})
 	if got.Lines[3].Translation != "A" || got.Lines[1].Translation != "B" || got.Lines[2].Translation != "" || l.Lines[0].Translation != "" || got.Extras.State != "ready" {
 		t.Fatalf("%+v", got.Lines)
+	}
+}
+
+func TestAnEmptyAnswerIsAskedAgain(t *testing.T) {
+	empty := `{"song": {"language": "fr"}, "lines": [{"i": 0, "lang": "fr", "section": "verse"}, {"i": 1, "lang": "fr", "section": "verse"}]}`
+	m, calls := model(t, empty, reply(2))
+	made, err := m.Make(context.Background(), "t", "a", []string{"a", "b"})
+	if err != nil || *calls != 2 || made.Lines["a"].Translation == "" {
+		t.Fatalf("%v after %d calls: %+v", err, *calls, made)
+	}
+	m, _ = model(t, empty)
+	if _, err := m.Make(context.Background(), "t", "a", []string{"a", "b"}); !errors.Is(err, ErrEmpty) {
+		t.Fatalf("an empty answer was taken: %v", err)
+	}
+}
+
+func TestLinesInTheReadersLanguageGetOnlyNotes(t *testing.T) {
+	m, _ := model(t, `{"song": {"language": "en"}, "lines": [{"i": 0, "lang": "en", "translation": "same", "ipa": "seɪm", "respell": "SAYM", "note": "a pun", "section": "hook"}]}`)
+	made, err := m.Make(context.Background(), "t", "a", []string{"same"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if x := made.Lines["same"]; x.Translation != "" || x.IPA != "" || x.Respell != "" || x.Note != "a pun" || x.Section != "hook" {
+		t.Fatalf("%+v", x)
 	}
 }

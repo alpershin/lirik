@@ -3,14 +3,15 @@
   import Icon from '../lib/common/Icon.svelte'
   import Modal from '../lib/common/Modal.svelte'
   import { extras, setExtras, type Reading } from '../lib/extras.svelte'
+  import { go, href, router } from '../lib/router.svelte'
   import { toast, toastError } from '../lib/ui.svelte'
 
   let songs = $state<ExtrasSong[]>([])
   let loading = $state(true)
   let find = $state('')
   let lang = $state('')
-  let open = $state<ExtrasSong>()
   let made = $state<ExtrasMade>()
+  const open = $derived(router.item ? songs.find((s) => s.key === router.item) : undefined)
 
   async function reload() {
     try {
@@ -42,15 +43,14 @@
     )
   })
 
-  async function show(s: ExtrasSong) {
-    open = s
+  $effect(() => {
+    const key = open?.key
     made = undefined
-    try {
-      made = await api.extras(s.key)
-    } catch (e) {
-      toastError(e, "Couldn't load the song")
-    }
-  }
+    if (!key) return
+    let live = true
+    api.extras(key).then((m) => live && (made = m)).catch((e) => toastError(e, "Couldn't load the song"))
+    return () => (live = false)
+  })
 
   // The song as sung, each distinct line once, in sung order; a section
   // starts where it changes.
@@ -69,13 +69,14 @@
     { id: 'respell', label: 'Simple' },
     { id: 'ipa', label: 'IPA' },
   ]
+  const readings = $derived(READINGS.filter((r) => r.id === 'off' || lines.some((l) => (r.id === 'ipa' ? l.ipa : l.respell))))
 
   async function remake(s: ExtrasSong) {
     if (!confirm(`Drop what lirik made for "${s.title}"? It is made again the next time a screen with translation on shows it.`)) return
     try {
       await api.dropExtras(s.key)
       toast('Dropped')
-      open = undefined
+      go('translations')
       reload()
     } catch (e) {
       toastError(e, "Couldn't drop them")
@@ -119,7 +120,7 @@
 <ul>
   {#each shown as s (s.key)}
     <li>
-      <button class="row" onclick={() => show(s)}>
+      <a class="row" href={href('translations', s.key)}>
         <div class="main">
           <div class="song">
             <strong>{s.title}</strong>
@@ -131,14 +132,14 @@
         <p class="meta muted">
           {[s.song.mood, ...(s.song.themes ?? [])].filter(Boolean).join(' · ').toLocaleLowerCase()}{s.song.mood || s.song.themes?.length ? ' · ' : ''}{s.lines} lines · {when(s.song.at)}
         </p>
-      </button>
+      </a>
     </li>
   {/each}
 </ul>
 
 {#if open}
   {@const s = open}
-  <Modal label="Translation of {s.title}" title={s.title} icon="translate" width={720} onclose={() => (open = undefined)}>
+  <Modal label="Translation of {s.title}" title={s.title} icon="translate" width={720} onclose={() => go('translations')}>
     <div class="detail">
       <p class="muted by">
         {[s.artist, langsOf(s).map(name).join(', '), s.song.mood?.toLocaleLowerCase()].filter(Boolean).join(' · ')}
@@ -153,14 +154,16 @@
             : ''}{s.song.original.note ? `: ${s.song.original.note}` : ''}
         </p>
       {/if}
+      {#if readings.length > 1}
       <div class="bar">
         <span>Pronunciation</span>
         <div class="chips" role="radiogroup" aria-label="Pronunciation">
-          {#each READINGS as r (r.id)}
+          {#each readings as r (r.id)}
             <button role="radio" class="chip" aria-checked={extras.reading === r.id} onclick={() => setExtras('reading', r.id)}>{r.label}</button>
           {/each}
         </div>
       </div>
+      {/if}
       {#if !made}
         <p class="muted">Loading…</p>
       {:else}
@@ -248,6 +251,8 @@
   }
   .row {
     width: 100%;
+    color: inherit;
+    text-decoration: none;
     padding: 14px 16px;
     border: 1px solid var(--line);
     border-radius: var(--radius-l);

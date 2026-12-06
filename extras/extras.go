@@ -103,8 +103,8 @@ const system = `You enrich a song's lyrics for a listener. You get the song's ti
  "lines": [{"i": <the line's number>,
    "lang": "<ISO 639-1 of this line>",
    "translation": "<the line in lang, natural and true to the song; null when the line is already in lang>",
-   "ipa": "<the line as sung, broad IPA without slashes>",
-   "respell": "<how to say it, respelled for an English reader: hyphens between syllables, stressed syllable in CAPITALS; for a non-Latin script, its standard romanization instead; null when the line is English>",
+   "ipa": "<the line as sung, broad IPA without slashes; null when the line is already in lang>",
+   "respell": "<how to say it, respelled for an English reader: hyphens between syllables, stressed syllable in CAPITALS; for a non-Latin script, its standard romanization instead; null when the line is already in lang>",
    "note": "<only where needed: an idiom, slang, a name, a reference or wordplay the translation loses, one short sentence in lang; else null>",
    "section": "<verse, pre-chorus, chorus, bridge, intro, outro, refrain or hook>"}]}
 
@@ -149,7 +149,10 @@ type answer struct {
 	} `json:"lines"`
 }
 
-var ErrMisaligned = errors.New("the answer does not have one entry per line")
+var (
+	ErrMisaligned = errors.New("the answer does not have one entry per line")
+	ErrEmpty      = errors.New("the answer left every line empty")
+)
 
 // Make asks the model for the extras of a song's distinct lines; an answer
 // that does not keep to one entry per line is asked for once more.
@@ -193,8 +196,14 @@ func (m *Maker) try(ctx context.Context, q ask, lines []string) (*Made, error) {
 		if l.I != k {
 			return nil, fmt.Errorf("%w: entry %d is line %d", ErrMisaligned, k, l.I)
 		}
-		made.Lines[lines[k]] = now.LineExtras{Lang: l.Lang, Translation: str(l.Translation), IPA: str(l.IPA), Respell: str(l.Respell),
-			Note: str(l.Note), Section: l.Section}
+		x := now.LineExtras{Lang: l.Lang, Translation: str(l.Translation), IPA: str(l.IPA), Respell: str(l.Respell), Note: str(l.Note), Section: l.Section}
+		if x.Lang == m.Lang {
+			x.Translation, x.IPA, x.Respell = "", "", ""
+		}
+		made.Lines[lines[k]] = x
+	}
+	if empty(made, m.Lang) {
+		return nil, ErrEmpty
 	}
 	s := a.Song
 	made.Song = now.Extras{Lang: m.Lang, Language: s.Language, Languages: s.Languages, Title: str(s.Title), About: s.About,
@@ -203,6 +212,21 @@ func (m *Maker) try(ctx context.Context, q ask, lines []string) (*Made, error) {
 		made.Song.Original = nil
 	}
 	return made, nil
+}
+
+// empty says whether lines in another language came back with nothing
+// at all on them, which a model now and then answers for a long song.
+func empty(made *Made, lang string) bool {
+	foreign := false
+	for _, x := range made.Lines {
+		if x.Lang != "" && x.Lang != lang {
+			if x.Translation != "" || x.IPA != "" || x.Respell != "" {
+				return false
+			}
+			foreign = true
+		}
+	}
+	return foreign
 }
 
 func str(p *string) string {

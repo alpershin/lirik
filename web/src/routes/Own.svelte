@@ -3,12 +3,14 @@
   import Icon from '../lib/common/Icon.svelte'
   import Modal from '../lib/common/Modal.svelte'
   import { fmtTime } from '../lib/player.svelte'
+  import { go, href, router } from '../lib/router.svelte'
   import { toast, toastError } from '../lib/ui.svelte'
 
   let songs = $state<OwnSong[]>([])
   let loading = $state(true)
   let find = $state('')
-  let open = $state<OwnSong>()
+  const idOf = (s: OwnSong) => `${s.durationMs ?? 0}:${s.title}:${s.artist ?? ''}`
+  const open = $derived(router.item ? songs.find((s) => idOf(s) === router.item) : undefined)
 
   async function reload() {
     try {
@@ -32,7 +34,7 @@
     try {
       await api.dropOwn(s)
       toast('Dropped')
-      open = undefined
+      go('own')
       reload()
     } catch (e) {
       toastError(e, "Couldn't drop them")
@@ -70,7 +72,7 @@
 <ul>
   {#each shown as s (s.title + '\u001f' + s.artist + '\u001f' + s.durationMs)}
     <li>
-      <button class="row" onclick={() => (open = s)}>
+      <a class="row" href={href('own', idOf(s))}>
         <div class="main">
           <div class="song">
             <strong>{s.title}</strong>
@@ -82,14 +84,14 @@
           {s.player ? 'On ' + s.player + ' · ' : ''}{s.lyrics.lines.length} lines{s.lyrics.source ? ' · ' + s.lyrics.source : ''}{s.lyrics.at ? ' · ' + when(s.lyrics.at) : ''}
         </p>
         {#if s.lyrics.note}<p class="note">{s.lyrics.note}</p>{/if}
-      </button>
+      </a>
     </li>
   {/each}
 </ul>
 
 {#if open}
   {@const s = open}
-  <Modal label="Lyrics of {s.title}" title={s.title} icon="file" width={560} onclose={() => (open = undefined)}>
+  <Modal label="Lyrics of {s.title}" title={s.title} icon="file" width={560} onclose={() => go('own')}>
     <div class="detail">
       <dl>
         <dt>Artist</dt><dd>{s.artist || '-'}</dd>
@@ -168,6 +170,8 @@
   }
   .row {
     width: 100%;
+    color: inherit;
+    text-decoration: none;
     padding: 14px 16px;
     border: 1px solid var(--line);
     border-radius: var(--radius-l);

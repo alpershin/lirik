@@ -33,7 +33,7 @@ func model(t *testing.T, calls *atomic.Int32) *extras.Maker {
 		json.Unmarshal([]byte(req.Messages[1].Content), &ask)
 		var lines []string
 		for _, l := range ask.Lines {
-			lines = append(lines, fmt.Sprintf(`{"i": %d, "lang": "en", "translation": %q, "ipa": "x", "respell": "y", "note": null, "section": "verse"}`, l.I, l.Text+" in English"))
+			lines = append(lines, fmt.Sprintf(`{"i": %d, "lang": "fr", "translation": %q, "ipa": "x", "respell": "y", "note": null, "section": "verse"}`, l.I, l.Text+" in English"))
 		}
 		answer := `{"song": {"language": "en", "about": "A fair."}, "lines": [` + strings.Join(lines, ",") + `]}`
 		json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]string{"content": answer}}}})
