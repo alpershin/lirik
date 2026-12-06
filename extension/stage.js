@@ -315,7 +315,14 @@
     const credit = $('.credit')
     credit.hidden = !l
     if (l) credit.textContent = `${l.synced ? 'Synced' : 'Lyrics'} · ${l.source || 'lirik'} · ${origin(l)}`
+    const x = l?.extras?.state === 'ready' ? l.extras : null
     $('.about').replaceChildren(...[
+      x?.title && ['Title', `“${x.title}”`],
+      x?.about && ['About', x.about],
+      x?.background && ['Background', x.background],
+      x?.original && ['Original', `${x.original.title}${x.original.artist ? ` by ${x.original.artist}` : ''}${x.original.note ? `: ${x.original.note}` : ''}`],
+      x && ['Language', (x.languages?.length ? x.languages : [x.language]).filter(Boolean).map(langName).join(', ')],
+      x && (x.mood || x.themes?.length) && ['Mood', [x.mood, ...(x.themes ?? [])].filter(Boolean).join(' · ').toLowerCase()],
       l?.record && ['Record', l.record, l.url],
       l?.match && ['Matched on', l.match],
       l?.note && ['Note', l.note],
