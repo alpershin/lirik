@@ -32,6 +32,7 @@ const usage = `lirik: what plays on every player you have, with its lyrics in ti
   lirik serve            run the server (web app, API, public page)
   lirik token NAME       make an API token called NAME and print it
   lirik backup FILE      write a consistent copy of the database to FILE
+  lirik import-wisp DIR  bring Wisp's Now playing over (sources, lyrics, the list, plays) from its data folder
 
 Settings come from flags or the environment:
   --addr / LIRIK_ADDR              where to listen (default :8740)
@@ -88,6 +89,11 @@ func main() {
 		if tok, err = st.NewToken(ctx, fs.Arg(0)); err == nil {
 			fmt.Println(tok)
 		}
+	case "import-wisp":
+		if fs.NArg() != 1 {
+			fail(errors.New("lirik import-wisp WISP_DATA_DIR"))
+		}
+		err = importWisp(ctx, st, fs.Arg(0))
 	case "backup":
 		if fs.NArg() != 1 {
 			fail(errors.New("lirik backup FILE"))
