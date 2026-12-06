@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"github.com/zcag/lirik/now"
+	"github.com/zcag/lirik/song"
 	"github.com/zcag/lirik/source"
 )
 
@@ -35,7 +36,7 @@ func init() {
 	source.Register(source.Kind{Name: "player", Label: "Report hook",
 		Description: "Any player of your own (a browser extension, a phone app, a web page) posts what it plays to this source's address.",
 		New: func(env source.Env) (now.Source, error) {
-			return &Player{env: env, held: map[string][]held{}, pulls: map[string]*pull{}}, nil
+			return &Player{env: env, held: map[string][]held{}, pulls: map[string]*pull{}, videos: map[string]video{}, yt: song.NewClient()}, nil
 		}})
 }
 
@@ -53,6 +54,7 @@ var clock = time.Now
 
 type held struct {
 	session  now.Session
+	app      string
 	reporter string
 	control  string
 	until    time.Time
@@ -82,11 +84,13 @@ type reply struct {
 var controlClient = &http.Client{Timeout: 5 * time.Second}
 
 type Player struct {
-	env   source.Env
-	mu    sync.Mutex
-	held  map[string][]held
-	pulls map[string]*pull
-	kick  chan struct{}
+	env    source.Env
+	mu     sync.Mutex
+	held   map[string][]held
+	pulls  map[string]*pull
+	videos map[string]video
+	yt     *song.Client
+	kick   chan struct{}
 }
 
 func (p *Player) Run(ctx context.Context) error {
@@ -144,7 +148,7 @@ func (p *Player) take(ctx context.Context, body []byte) (report, error) {
 	at := clock()
 	hs := make([]held, 0, len(r.Sessions))
 	for _, s := range r.Sessions {
-		hs = append(hs, held{session: s.media(at, r.Control != "" || r.Wait > 0), reporter: r.Reporter, control: r.Control, until: at.Add(s.ttl(r.TTL))})
+		hs = append(hs, held{session: s.media(at, r.Control != "" || r.Wait > 0), app: s.App, reporter: r.Reporter, control: r.Control, until: at.Add(s.ttl(r.TTL))})
 	}
 	p.mu.Lock()
 	if len(hs) == 0 {
@@ -306,6 +310,14 @@ func (p *Player) sessions() []now.Session {
 	var out []now.Session
 	for _, r := range reporters {
 		for _, h := range p.held[r] {
+			if song.Apps[h.app] {
+				s, ok := p.asSong(h.session)
+				if !ok {
+					continue
+				}
+				out = append(out, s)
+				continue
+			}
 			out = append(out, h.session)
 		}
 	}
@@ -349,6 +361,7 @@ type session struct {
 	PositionMs float64     `json:"positionMs"`
 	At         *time.Time  `json:"at"`
 	TTL        float64     `json:"ttlS"`
+	App        string      `json:"app"`
 	Volume     *int        `json:"volume"`
 	Track      now.Track   `json:"track"`
 	From       *now.From   `json:"from"`

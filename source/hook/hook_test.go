@@ -3,6 +3,8 @@ package hook
 import (
 	"context"
 	"fmt"
+	"github.com/zcag/lirik/song"
+	"net/http"
 	"testing"
 	"time"
 
@@ -149,5 +151,18 @@ func TestCommandsByPull(t *testing.T) {
 	}
 	if err := p.Control(context.Background(), "x", now.Command{Op: now.Play}); err == nil {
 		t.Error("a reporter with neither an address nor a wait takes no commands")
+	}
+}
+
+func TestYouTubeAppWaitsForTheSong(t *testing.T) {
+	p := newPlayer(t)
+	p.videos, p.yt = map[string]video{}, &song.Client{HTTP: http.DefaultClient, Web: "http://127.0.0.1:1", Music: "http://127.0.0.1:1"}
+	push(t, p, `{"reporter":"phone","sessions":[{"id":"yt","app":"com.google.android.youtube","playing":true,"track":{"title":"Some Band - Some Song (Official Video)","artists":["Some Band"],"durationMs":200000}}]}`)
+	if ss := p.sessions(); len(ss) != 0 {
+		t.Fatalf("a video not yet known is not shown: %+v", ss)
+	}
+	push(t, p, `{"reporter":"phone","sessions":[{"id":"sp","app":"com.spotify.music","playing":true,"track":{"title":"Song","artists":["Band"]}}]}`)
+	if ss := p.sessions(); len(ss) != 1 || ss[0].Track.Title != "Song" {
+		t.Fatalf("other apps pass through: %+v", ss)
 	}
 }
