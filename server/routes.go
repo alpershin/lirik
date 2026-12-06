@@ -13,6 +13,7 @@ import (
 	"github.com/zcag/lirik/hub"
 	"github.com/zcag/lirik/now"
 	"github.com/zcag/lirik/source"
+	"github.com/zcag/lirik/store"
 )
 
 const (
@@ -91,6 +92,20 @@ func (s *Server) routes() {
 		l, err := s.Hub.SetExtras(r.Context(), g, by(r))
 		return map[string]any{"lyrics": l}, err
 	}
+	s.owner("GET /api/v1/lyrics/extras", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		songs, err := s.Hub.Store.ExtrasSongs(r.Context())
+		return map[string]any{"songs": songs}, err
+	})
+	s.owner("GET /api/v1/lyrics/extras/{key}", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		m, _, err := s.Hub.Store.Extras(r.Context(), r.PathValue("key"))
+		if err == nil && m == nil {
+			err = fmt.Errorf("%w: no extras %s", store.ErrNotFound, r.PathValue("key"))
+		}
+		return m, err
+	})
+	s.owner("DELETE /api/v1/lyrics/extras/{key}", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		return nil, s.Hub.DropExtrasKey(r.Context(), r.PathValue("key"))
+	})
 	s.owner("PUT /api/v1/lyrics/extras", setExtras)
 	s.owner("DELETE /api/v1/lyrics/extras", setExtras)
 	set := func(w http.ResponseWriter, r *http.Request) (any, error) {

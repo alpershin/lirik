@@ -105,6 +105,18 @@ func TestExtrasAreMadeOnceDroppedAndGiven(t *testing.T) {
 	if _, err := h.MakeExtras(ctx, Song{Session: key}); err != nil || calls.Load() != 1 {
 		t.Fatalf("made over given ones: %v, %d calls", err, calls.Load())
 	}
+	songs, err := h.Store.ExtrasSongs(ctx)
+	if err != nil || len(songs) != 1 || !songs[0].Song.Own || songs[0].Title != v.Sessions[0].Track.Title {
+		t.Fatalf("listed %+v %v", songs, err)
+	}
+	m, _, err := h.Store.Extras(ctx, songs[0].Key)
+	if err != nil || len(m.Order) == 0 || m.Lines[m.Order[0]].Translation != "given" {
+		t.Fatalf("kept %+v %v", m, err)
+	}
+	if err := h.DropExtrasKey(ctx, songs[0].Key); err != nil {
+		t.Fatal(err)
+	}
+	wait(t, h, func(v View) bool { return stateOfExtras(v) == "" })
 }
 
 func TestNoProviderMakesNothing(t *testing.T) {

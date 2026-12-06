@@ -107,6 +107,11 @@ the lyrics, `making`; the live view has them when they are ready. `GET /api/v1/l
 the lyrics shown, in order; they win over made ones and are never made over. `DELETE /api/v1/lyrics/extras` with the song
 drops what is kept, so the next ask makes them again.
 
+`GET /api/v1/lyrics/extras` is every song with extras kept, `{"songs": [...]}`, newest first: `key` (names its words),
+`title`, `artist`, `lines` (distinct lines) and `song` (the fields of `extras`). `GET /api/v1/lyrics/extras/{key}` is one
+whole: `song`, `lines` (each distinct line's extras by its text) and `order` (those texts as first sung).
+`DELETE /api/v1/lyrics/extras/{key}` drops it. The web app's **Translations** page reads these.
+
 ### The lyrics list
 
 `GET /api/v1/lyrics/list` (`?all=true` for closed ones too) is `{"flags": [...]}`, newest first: `id`, the song as the player

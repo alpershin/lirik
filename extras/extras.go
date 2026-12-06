@@ -37,10 +37,11 @@ type Maker struct {
 }
 
 // Made is a song's extras: Song is about the song, Lines each distinct
-// line's, by its text.
+// line's, by its text, and Order those texts as first sung.
 type Made struct {
 	Song  now.Extras                `json:"song"`
 	Lines map[string]now.LineExtras `json:"lines"`
+	Order []string                  `json:"order,omitempty"`
 }
 
 // Key names the extras of these words in this language: a re-timing keeps
@@ -94,8 +95,8 @@ const system = `You enrich a song's lyrics for a listener. You get the song's ti
   "title": "<the title translated into lang, or null when it is already in lang or a name>",
   "about": "<two or three sentences in lang: what the song says, plainly>",
   "background": "<one or two sentences in lang on who wrote it, when, and anything worth knowing; null if you do not know>",
-  "themes": ["<up to four one- or two-word themes, in lang>"],
-  "mood": "<one or two words in lang>",
+  "themes": ["<up to four one- or two-word themes, lowercase, in lang>"],
+  "mood": "<one or two words, lowercase, in lang>",
   "explicit": <true when the words are sexually explicit or use strong profanity>,
   "original": <when this song covers, adapts or translates another: {"title", "artist", "language", "note": "<one sentence>"}; else null>
  },
@@ -111,7 +112,7 @@ const system = `You enrich a song's lyrics for a listener. You get the song's ti
 is in that language ("en" is English), never in the song's own.
 Exactly one entry per given line, with its number, in order: never merge, split, skip or add lines. Translate with the
 whole song as context; when a sentence runs over lines, carry its meaning across them line by line. Do not invent facts:
-leave background and original null when unsure.`
+leave background and original null when unsure, and never write that you do not know something.`
 
 type ask struct {
 	Title  string    `json:"title"`
@@ -187,7 +188,7 @@ func (m *Maker) try(ctx context.Context, q ask, lines []string) (*Made, error) {
 	if len(a.Lines) != len(lines) {
 		return nil, fmt.Errorf("%w: %d for %d", ErrMisaligned, len(a.Lines), len(lines))
 	}
-	made := &Made{Lines: map[string]now.LineExtras{}}
+	made := &Made{Lines: map[string]now.LineExtras{}, Order: lines}
 	for k, l := range a.Lines {
 		if l.I != k {
 			return nil, fmt.Errorf("%w: entry %d is line %d", ErrMisaligned, k, l.I)

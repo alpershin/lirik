@@ -222,14 +222,9 @@ func (h *Hub) SetExtras(ctx context.Context, g GivenExtras, by string) (*now.Lyr
 	}
 	k := extras.Key(l.Lines, h.extrasLang())
 	if g.Lines == nil {
-		if err := h.Store.DropExtras(ctx, k); err != nil {
+		if err := h.DropExtrasKey(ctx, k); err != nil {
 			return nil, err
 		}
-		h.mu.Lock()
-		h.keep(k, nil)
-		delete(h.ext.failed, k)
-		h.mu.Unlock()
-		h.changed()
 		c := *l
 		c.Extras, c.Lines = nil, slices.Clone(l.Lines)
 		for i := range c.Lines {
@@ -240,7 +235,7 @@ func (h *Hub) SetExtras(ctx context.Context, g GivenExtras, by string) (*now.Lyr
 	if len(g.Lines) != len(l.Lines) {
 		return nil, fmt.Errorf("%w: %d lines for lyrics of %d", ErrInvalid, len(g.Lines), len(l.Lines))
 	}
-	m := &extras.Made{Song: g.About, Lines: map[string]now.LineExtras{}}
+	m := &extras.Made{Song: g.About, Lines: map[string]now.LineExtras{}, Order: extras.Distinct(l.Lines)}
 	for i, line := range l.Lines {
 		if text := strings.TrimSpace(line.Text); text != "" {
 			m.Lines[text] = g.Lines[i]
@@ -259,4 +254,18 @@ func (h *Hub) SetExtras(ctx context.Context, g GivenExtras, by string) (*now.Lyr
 	h.mu.Unlock()
 	h.changed()
 	return l, nil
+}
+
+// DropExtrasKey drops the extras kept under key, given or made, so they
+// are made again when asked.
+func (h *Hub) DropExtrasKey(ctx context.Context, k string) error {
+	if err := h.Store.DropExtras(ctx, k); err != nil {
+		return err
+	}
+	h.mu.Lock()
+	h.keep(k, nil)
+	delete(h.ext.failed, k)
+	h.mu.Unlock()
+	h.changed()
+	return nil
 }

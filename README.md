@@ -182,7 +182,8 @@ For songs in a language you don't speak, lirik can show under each sung line its
 something, a **note**: an idiom, a name, a reference. It also says what the song is about, who made it and whether it covers
 another. One small translate button next to the lyric sizes turns each on, remembered per screen: on the player, the public
 page and the YouTube panel they show small under every line (on the video, the translation as a second line), on the car's
-screen one of them under the line sung now. With all of them off, nothing changes.
+screen one of them under the line sung now. With all of them off, nothing changes. The **Translations** page keeps every
+song translated so far, by language, to read whole: each line with how to say it, its translation and its note.
 
 They come from a language model you choose, through any OpenAI-compatible endpoint: a hosted one, or your own through
 Ollama or LM Studio. One call per song makes everything for every line, the first time a screen asks for that song, and it

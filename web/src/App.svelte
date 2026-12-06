@@ -11,6 +11,7 @@
   import Login from './routes/Login.svelte'
   import LyricsList from './routes/LyricsList.svelte'
   import Own from './routes/Own.svelte'
+  import Translations from './routes/Translations.svelte'
   import Now from './routes/Now.svelte'
   import Settings from './routes/Settings.svelte'
   import Sources from './routes/Sources.svelte'
@@ -22,6 +23,7 @@
     { route: 'history', label: 'History', icon: 'clock' },
     { route: 'lyrics', label: 'Lyrics list', icon: 'flag' },
     { route: 'own', label: 'Your lyrics', icon: 'file' },
+    { route: 'translations', label: 'Translations', icon: 'translate' },
     { route: 'sources', label: 'Sources', icon: 'speaker' },
     { route: 'settings', label: 'Settings', icon: 'settings' },
   ]
@@ -70,6 +72,7 @@
         {#if router.route === 'history'}<History />
         {:else if router.route === 'lyrics'}<LyricsList />
         {:else if router.route === 'own'}<Own />
+        {:else if router.route === 'translations'}<Translations />
         {:else if router.route === 'sources'}<Sources />
         {:else}<Settings />{/if}
       </main>

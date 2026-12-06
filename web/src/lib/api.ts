@@ -50,6 +50,7 @@ export interface LyricsExtras {
   by?: string
   own?: boolean
   error?: string
+  at?: string
 }
 
 export interface Lyrics {
@@ -226,6 +227,26 @@ export interface ListEntry extends LyricsFlag {
   resolution?: string
 }
 
+// ExtrasSong is a song lirik made (or was given) extras for; key names
+// its words.
+export interface ExtrasSong {
+  key: string
+  title: string
+  artist?: string
+  lines: number
+  song: LyricsExtras
+}
+
+export type LineExtras = Omit<LyricLine, 'at' | 'text'>
+
+// ExtrasMade is one song's extras whole: each distinct line's by its text,
+// order the texts as first sung.
+export interface ExtrasMade {
+  song: LyricsExtras
+  lines: Record<string, LineExtras>
+  order?: string[]
+}
+
 export interface OwnSong {
   title: string
   artist?: string
@@ -267,6 +288,9 @@ export const api = {
   list: (all = false) => req<{ flags: ListEntry[] }>('GET', '/api/v1/lyrics/list' + (all ? '?all=true' : '')),
   resolve: (id: number, resolution: string) => req<void>('POST', `/api/v1/lyrics/list/${id}/resolve`, { resolution }),
   own: () => req<{ songs: OwnSong[] }>('GET', '/api/v1/lyrics/own'),
+  extrasSongs: () => req<{ songs: ExtrasSong[] }>('GET', '/api/v1/lyrics/extras'),
+  extras: (key: string) => req<ExtrasMade>('GET', `/api/v1/lyrics/extras/${key}`),
+  dropExtras: (key: string) => req<void>('DELETE', `/api/v1/lyrics/extras/${key}`),
   dropOwn: (s: OwnSong) => req<void>('DELETE', '/api/v1/lyrics', { title: s.title, artist: s.artist, durationMs: s.durationMs }),
   tokens: () => req<Token[]>('GET', '/api/v1/tokens'),
   newToken: (name: string) => req<{ token: string }>('POST', '/api/v1/tokens', { name }),
