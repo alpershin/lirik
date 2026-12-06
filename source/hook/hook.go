@@ -8,12 +8,14 @@
 // no address to be reached at (a browser extension, a phone) asks for its
 // commands instead: a report with waitS is answered once a command for it
 // comes or the wait is over, and a newer report releases the one waiting.
-package player
+package hook
 
 import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -25,21 +27,16 @@ import (
 	"sync"
 	"time"
 
-	"github.com/zcag/wisp/internal/connector"
-	"github.com/zcag/wisp/internal/core"
+	"github.com/zcag/lirik/now"
+	"github.com/zcag/lirik/source"
 )
 
 func init() {
-	connector.Register(connector.Info{
-		Channel:     core.Player,
-		Name:        "Web player",
-		Color:       "#8B5CF6",
-		Mark:        connector.Mark{Path: "M4 5h16v11H4zM9 20h6M12 16v4M10 8.5v4l3.5-2z", Line: true},
-		Description: "A player of your own (a web page, an app) reports what it plays: the song, its cover and its lyrics in Now playing.",
-		Factory: func(env connector.Env) (connector.Connector, error) {
+	source.Register(source.Kind{Name: "player", Label: "Report hook",
+		Description: "Any player of your own (a browser extension, a phone app, a web page) posts what it plays to this source's address.",
+		New: func(env source.Env) (now.Source, error) {
 			return &Player{env: env, held: map[string][]held{}, pulls: map[string]*pull{}}, nil
-		},
-	})
+		}})
 }
 
 const (
@@ -52,10 +49,10 @@ const (
 	queueFor   = 10 * time.Second
 )
 
-var now = time.Now
+var clock = time.Now
 
 type held struct {
-	session  connector.MediaSession
+	session  now.Session
 	reporter string
 	control  string
 	until    time.Time
@@ -63,7 +60,7 @@ type held struct {
 
 type command struct {
 	Session string `json:"session"`
-	connector.MediaCommand
+	now.Command
 }
 
 type queued struct {
@@ -85,7 +82,7 @@ type reply struct {
 var controlClient = &http.Client{Timeout: 5 * time.Second}
 
 type Player struct {
-	env   connector.Env
+	env   source.Env
 	mu    sync.Mutex
 	held  map[string][]held
 	pulls map[string]*pull
@@ -93,7 +90,7 @@ type Player struct {
 }
 
 func (p *Player) Run(ctx context.Context) error {
-	if _, err := p.HookSecret(ctx); err != nil {
+	if _, err := p.Secret(ctx); err != nil {
 		return err
 	}
 	p.mu.Lock()
@@ -105,45 +102,34 @@ func (p *Player) Run(ctx context.Context) error {
 	for {
 		select {
 		case <-ctx.Done():
-			p.env.Sink.Ephemeral(connector.NowPlaying{})
+			p.env.Report(nil)
 			return nil
 		case <-p.kick:
 			p.report()
 		case <-t.C:
-			if p.expire(now()) {
+			if p.expire(clock()) {
 				p.report()
 			}
 		}
 	}
 }
 
-func (p *Player) HookSecret(ctx context.Context) (string, error) {
+func (p *Player) Secret(ctx context.Context) (string, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if v, ok, err := p.env.KV.Get(ctx, kvSecret); err != nil || ok {
 		return v, err
 	}
-	v, err := connector.NewSecret()
-	if err != nil {
-		return "", err
-	}
+	b := make([]byte, 24)
+	rand.Read(b)
+	v := hex.EncodeToString(b)
 	return v, p.env.KV.Set(ctx, kvSecret, v)
 }
 
-// Logout forgets the secret, so the old address stops taking reports.
-func (p *Player) Logout(ctx context.Context) error {
-	return p.env.KV.Delete(ctx, kvSecret)
-}
-
-func (p *Player) Push(ctx context.Context, post connector.HookPost) error {
-	_, err := p.take(ctx, post.Body)
-	return err
-}
-
-// PushReply takes a report like Push and, when it asks to wait, answers it
-// with the commands that came for its reporter.
-func (p *Player) PushReply(ctx context.Context, post connector.HookPost) (any, error) {
-	r, err := p.take(ctx, post.Body)
+// Post takes a report and, when it asks to wait, answers it with the
+// commands that came for its reporter.
+func (p *Player) Post(ctx context.Context, body []byte) (any, error) {
+	r, err := p.take(ctx, body)
 	if err != nil || r.Wait <= 0 {
 		return nil, err
 	}
@@ -155,7 +141,7 @@ func (p *Player) take(ctx context.Context, body []byte) (report, error) {
 	if err != nil {
 		return r, err
 	}
-	at := now()
+	at := clock()
 	hs := make([]held, 0, len(r.Sessions))
 	for _, s := range r.Sessions {
 		hs = append(hs, held{session: s.media(at, r.Control != "" || r.Wait > 0), reporter: r.Reporter, control: r.Control, until: at.Add(s.ttl(r.TTL))})
@@ -175,7 +161,7 @@ func (p *Player) take(ctx context.Context, body []byte) (report, error) {
 		pl.seen = at
 	}
 	p.mu.Unlock()
-	return r, p.RefreshPlayer(ctx)
+	return r, p.Refresh(ctx)
 }
 
 func (p *Player) await(ctx context.Context, reporter string, d time.Duration) reply {
@@ -197,7 +183,7 @@ func (p *Player) await(ctx context.Context, reporter string, d time.Duration) re
 		}
 		cs := []command{}
 		for _, q := range pl.queue {
-			if now().Sub(q.at) < queueFor {
+			if clock().Sub(q.at) < queueFor {
 				cs = append(cs, q.command)
 			}
 		}
@@ -222,10 +208,10 @@ func (p *Player) enqueue(reporter string, c command) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	pl := p.pulls[reporter]
-	if pl == nil || now().Sub(pl.seen) > pullFresh {
+	if pl == nil || clock().Sub(pl.seen) > pullFresh {
 		return errors.New("that player is not asking for commands")
 	}
-	pl.queue = append(pl.queue, queued{command: c, at: now()})
+	pl.queue = append(pl.queue, queued{command: c, at: clock()})
 	select {
 	case pl.ready <- struct{}{}:
 	default:
@@ -233,7 +219,7 @@ func (p *Player) enqueue(reporter string, c command) error {
 	return nil
 }
 
-func (p *Player) RefreshPlayer(ctx context.Context) error {
+func (p *Player) Refresh(ctx context.Context) error {
 	p.mu.Lock()
 	kick := p.kick
 	p.mu.Unlock()
@@ -246,7 +232,7 @@ func (p *Player) RefreshPlayer(ctx context.Context) error {
 	return nil
 }
 
-func (p *Player) Control(ctx context.Context, session string, c connector.MediaCommand) error {
+func (p *Player) Control(ctx context.Context, session string, c now.Command) error {
 	h, ok := p.find(session)
 	if !ok {
 		return errors.New("that player is no longer playing")
@@ -257,7 +243,7 @@ func (p *Player) Control(ctx context.Context, session string, c connector.MediaC
 	if h.control == "" {
 		return p.enqueue(h.reporter, command{session, c})
 	}
-	secret, err := p.HookSecret(ctx)
+	secret, err := p.Secret(ctx)
 	if err != nil {
 		return err
 	}
@@ -309,7 +295,7 @@ func (p *Player) expire(at time.Time) bool {
 	return gone
 }
 
-func (p *Player) sessions() []connector.MediaSession {
+func (p *Player) sessions() []now.Session {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	reporters := make([]string, 0, len(p.held))
@@ -317,7 +303,7 @@ func (p *Player) sessions() []connector.MediaSession {
 		reporters = append(reporters, r)
 	}
 	slices.Sort(reporters)
-	var out []connector.MediaSession
+	var out []now.Session
 	for _, r := range reporters {
 		for _, h := range p.held[r] {
 			out = append(out, h.session)
@@ -328,14 +314,14 @@ func (p *Player) sessions() []connector.MediaSession {
 
 func (p *Player) report() {
 	ss := p.sessions()
-	p.env.Sink.Ephemeral(connector.NowPlaying{Sessions: ss})
+	p.env.Report(ss)
 	switch {
 	case len(ss) == 0:
-		p.env.Status.Set(connector.StateConnected, "Waiting for a player to report")
+		p.env.Status(source.Connected, "Waiting for a player to report")
 	case ss[0].Playing:
-		p.env.Status.Set(connector.StateConnected, "Playing on "+cmpOr(ss[0].Device, ss[0].Player))
+		p.env.Status(source.Connected, "Playing on "+cmpOr(ss[0].Device, ss[0].Player))
 	default:
-		p.env.Status.Set(connector.StateConnected, "Paused on "+cmpOr(ss[0].Device, ss[0].Player))
+		p.env.Status(source.Connected, "Paused on "+cmpOr(ss[0].Device, ss[0].Player))
 	}
 }
 
@@ -355,19 +341,19 @@ type report struct {
 }
 
 type session struct {
-	ID         string               `json:"id"`
-	Player     string               `json:"player"`
-	Device     string               `json:"device"`
-	DeviceKind string               `json:"deviceKind"`
-	Playing    bool                 `json:"playing"`
-	PositionMs float64              `json:"positionMs"`
-	At         *time.Time           `json:"at"`
-	TTL        float64              `json:"ttlS"`
-	Volume     *int                 `json:"volume"`
-	Track      core.Track           `json:"track"`
-	From       *connector.MediaFrom `json:"from"`
-	Lyrics     *core.Lyrics         `json:"lyrics"`
-	Can        []connector.MediaOp  `json:"can"`
+	ID         string      `json:"id"`
+	Player     string      `json:"player"`
+	Device     string      `json:"device"`
+	DeviceKind string      `json:"deviceKind"`
+	Playing    bool        `json:"playing"`
+	PositionMs float64     `json:"positionMs"`
+	At         *time.Time  `json:"at"`
+	TTL        float64     `json:"ttlS"`
+	Volume     *int        `json:"volume"`
+	Track      now.Track   `json:"track"`
+	From       *now.From   `json:"from"`
+	Lyrics     *now.Lyrics `json:"lyrics"`
+	Can        []now.Op    `json:"can"`
 }
 
 var deviceKinds = []string{"computer", "phone", "speaker", "tv", "car", "other"}
@@ -419,10 +405,10 @@ func (s session) ttl(def float64) time.Duration {
 	return min(time.Duration(v*float64(time.Second)), maxTTL)
 }
 
-var mediaOps = []connector.MediaOp{connector.MediaPlay, connector.MediaPause, connector.MediaNext, connector.MediaPrevious,
-	connector.MediaSeek, connector.MediaVolume, connector.MediaShuffle, connector.MediaRepeat}
+var mediaOps = []now.Op{now.Play, now.Pause, now.Next, now.Previous,
+	now.Seek, now.Volume, now.Shuffle, now.Repeat}
 
-func (s session) media(received time.Time, controlled bool) connector.MediaSession {
+func (s session) media(received time.Time, controlled bool) now.Session {
 	at := received
 	if s.At != nil && !s.At.IsZero() && s.At.Before(received.Add(time.Minute)) {
 		at = *s.At
@@ -433,11 +419,11 @@ func (s session) media(received time.Time, controlled bool) connector.MediaSessi
 	if l := s.Lyrics; l != nil {
 		c := *l
 		if c.Lines == nil {
-			c.Lines = []core.LyricLine{}
+			c.Lines = []now.Line{}
 		}
 		if c.Synced {
 			c.Lines = slices.Clone(c.Lines)
-			slices.SortStableFunc(c.Lines, func(a, b core.LyricLine) int { return int(a.AtMs - b.AtMs) })
+			slices.SortStableFunc(c.Lines, func(a, b now.Line) int { return int(a.AtMs - b.AtMs) })
 		}
 		c.Instrumental = c.Instrumental && len(c.Lines) == 0
 		t.Lyrics = &c
@@ -458,7 +444,7 @@ func (s session) media(received time.Time, controlled bool) connector.MediaSessi
 	if t.DurationMs > 0 {
 		pos = min(pos, t.DurationMs)
 	}
-	can := []connector.MediaOp{}
+	can := []now.Op{}
 	if controlled {
 		for _, op := range mediaOps {
 			if slices.Contains(s.Can, op) {
@@ -466,7 +452,7 @@ func (s session) media(received time.Time, controlled bool) connector.MediaSessi
 			}
 		}
 	}
-	return connector.MediaSession{
+	return now.Session{
 		ID: s.ID, Player: cmpOr(s.Player, "Web player"), Device: s.Device, DeviceKind: kind,
 		Track: t, Playing: s.Playing, PositionMs: pos, At: at, Volume: vol, From: s.From, Can: can,
 	}

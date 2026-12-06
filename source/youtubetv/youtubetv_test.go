@@ -11,10 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/zcag/wisp/internal/connector"
-	"github.com/zcag/wisp/internal/connector/connectortest"
-	"github.com/zcag/wisp/internal/core"
-	"github.com/zcag/wisp/internal/youtube"
+	"github.com/zcag/lirik/now"
+	"github.com/zcag/lirik/song"
+	"github.com/zcag/lirik/source/sourcetest"
 )
 
 func chunk(events string) string {
@@ -81,9 +80,10 @@ func TestPairFollowAndControl(t *testing.T) {
 	defer lsrv.Close()
 	ysrv := fakeYouTube()
 	defer ysrv.Close()
-	env, rec := connectortest.Env(t, core.Account{ID: 1, Channel: core.YouTubeTV, Label: "Bedroom TV"})
+	env, rec := sourcetest.Env(t)
+	env.Label = "Bedroom TV"
 	tv := newTV(env, lsrv.URL)
-	tv.yt = &youtube.Client{HTTP: ysrv.Client(), Web: ysrv.URL, Music: ysrv.URL}
+	tv.yt = &song.Client{HTTP: ysrv.Client(), Web: ysrv.URL, Music: ysrv.URL}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
@@ -93,22 +93,18 @@ func TestPairFollowAndControl(t *testing.T) {
 	if err := tv.Submit(ctx, map[string]string{"code": "123 456 789 012"}); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(rec.KVData[kvScreen], `"screenId":"scr1"`) {
-		t.Fatalf("screen kept: %v", rec.KVData)
+	if !strings.Contains(rec.KV.Data()[kvScreen], `"screenId":"scr1"`) {
+		t.Fatalf("screen kept: %v", rec.KV.Data())
 	}
 	done := make(chan error, 1)
 	go func() { done <- tv.Run(ctx) }()
 
-	var s connector.MediaSession
+	var s now.Session
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		all := connectortest.TransientOf[connector.NowPlaying](rec)
-		var np connector.NowPlaying
-		if len(all) > 0 {
-			np = all[len(all)-1]
-		}
-		if len(np.Sessions) == 1 && np.Sessions[0].Volume != nil && len(np.Sessions[0].Can) == 5 {
-			s = np.Sessions[0]
+		np := rec.Last()
+		if len(np) == 1 && np[0].Volume != nil && len(np[0].Can) == 5 {
+			s = np[0]
 			break
 		}
 		if time.Now().After(deadline) {
@@ -120,7 +116,7 @@ func TestPairFollowAndControl(t *testing.T) {
 		s.Device != "Bedroom TV" || s.DeviceKind != "tv" || *s.Volume != 40 || s.Track.Art != "https://i.ytimg.com/vi/vid1/hqdefault.jpg" {
 		t.Fatalf("session: %+v", s)
 	}
-	if err := tv.Control(ctx, s.ID, connector.MediaCommand{Op: connector.MediaSeek, PositionMs: 61000}); err != nil {
+	if err := tv.Control(ctx, s.ID, now.Command{Op: now.Seek, PositionMs: 61000}); err != nil {
 		t.Fatal(err)
 	}
 	f.mu.Lock()
@@ -140,10 +136,10 @@ func TestPairFollowAndControl(t *testing.T) {
 
 func TestNotASongIsLeftOut(t *testing.T) {
 	c := playing{video: "vid1", state: "1"}
-	if _, ok := session(c, known{video: youtube.Video{Title: "My day at the zoo"}}, "TV"); ok {
+	if _, ok := session(c, known{video: song.Video{Title: "My day at the zoo"}}, "TV"); ok {
 		t.Fatal("a video that is not a song shows")
 	}
-	if _, ok := session(playing{video: "vid1", state: "-1"}, known{song: &youtube.Song{Title: "x"}}, "TV"); ok {
+	if _, ok := session(playing{video: "vid1", state: "-1"}, known{song: &song.Song{Title: "x"}}, "TV"); ok {
 		t.Fatal("a stopped video shows")
 	}
 }

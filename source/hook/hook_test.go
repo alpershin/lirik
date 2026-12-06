@@ -1,4 +1,4 @@
-package player
+package hook
 
 import (
 	"context"
@@ -6,28 +6,27 @@ import (
 	"testing"
 	"time"
 
-	"github.com/zcag/wisp/internal/connector"
-	"github.com/zcag/wisp/internal/connector/connectortest"
-	"github.com/zcag/wisp/internal/core"
+	"github.com/zcag/lirik/now"
+	"github.com/zcag/lirik/source/sourcetest"
 )
 
 var t0 = time.Date(2026, 11, 29, 20, 0, 0, 0, time.UTC)
 
 func newPlayer(t *testing.T) *Player {
-	env, _ := connectortest.Env(t, core.Account{ID: 1, Channel: core.Player})
+	env, _ := sourcetest.Env(t)
 	return &Player{env: env, held: map[string][]held{}, pulls: map[string]*pull{}}
 }
 
 func push(t *testing.T, p *Player, body string) {
 	t.Helper()
-	if err := p.Push(context.Background(), connector.HookPost{Body: []byte(body)}); err != nil {
+	if _, err := p.Post(context.Background(), []byte(body)); err != nil {
 		t.Fatal(err)
 	}
 }
 
 func TestReport(t *testing.T) {
-	now = func() time.Time { return t0 }
-	defer func() { now = time.Now }()
+	clock = func() time.Time { return t0 }
+	defer func() { clock = time.Now }()
 	p := newPlayer(t)
 	push(t, p, `{"reporter":"server","sessions":[{"id":"web-1","player":"Radio","device":"Laptop","deviceKind":"laptop","playing":true,
 		"positionMs":61000.6,"at":"2026-11-29T19:59:58Z","volume":140,
@@ -85,7 +84,7 @@ func TestCommandsByPull(t *testing.T) {
 	answer := func(wait string) chan any {
 		out := make(chan any, 1)
 		go func() {
-			r, err := p.PushReply(context.Background(), connector.HookPost{Body: []byte(fmt.Sprintf(report, wait))})
+			r, err := p.Post(context.Background(), []byte(fmt.Sprintf(report, wait)))
 			if err != nil {
 				t.Error(err)
 			}
@@ -126,10 +125,10 @@ func TestCommandsByPull(t *testing.T) {
 	if s := p.sessions(); len(s) != 1 || len(s[0].Can) != 3 {
 		t.Fatalf("a pulling reporter's sessions take their commands: %+v", s)
 	}
-	if err := p.Control(context.Background(), "tab-1", connector.MediaCommand{Op: connector.MediaSeek, PositionMs: 42000}); err != nil {
+	if err := p.Control(context.Background(), "tab-1", now.Command{Op: now.Seek, PositionMs: 42000}); err != nil {
 		t.Fatal(err)
 	}
-	if cs := commands(first); len(cs) != 1 || cs[0].Session != "tab-1" || cs[0].Op != connector.MediaSeek || cs[0].PositionMs != 42000 {
+	if cs := commands(first); len(cs) != 1 || cs[0].Session != "tab-1" || cs[0].Op != now.Seek || cs[0].PositionMs != 42000 {
 		t.Errorf("answer: %+v", cs)
 	}
 
@@ -140,15 +139,15 @@ func TestCommandsByPull(t *testing.T) {
 	if cs := commands(second); cs == nil || len(cs) != 0 {
 		t.Errorf("a newer report releases the older with nothing: %+v", cs)
 	}
-	p.Control(context.Background(), "tab-1", connector.MediaCommand{Op: connector.MediaPause})
-	if cs := commands(third); len(cs) != 1 || cs[0].Op != connector.MediaPause {
+	p.Control(context.Background(), "tab-1", now.Command{Op: now.Pause})
+	if cs := commands(third); len(cs) != 1 || cs[0].Op != now.Pause {
 		t.Errorf("the newest wait gets the command: %+v", cs)
 	}
 
-	if r, _ := p.PushReply(context.Background(), connector.HookPost{Body: []byte(`{"reporter":"plain","sessions":[{"id":"x","can":["play"],"track":{"title":"y"}}]}`)}); r != nil {
+	if r, _ := p.Post(context.Background(), []byte(`{"reporter":"plain","sessions":[{"id":"x","can":["play"],"track":{"title":"y"}}]}`)); r != nil {
 		t.Errorf("a report that does not wait gets no answer: %+v", r)
 	}
-	if err := p.Control(context.Background(), "x", connector.MediaCommand{Op: connector.MediaPlay}); err == nil {
+	if err := p.Control(context.Background(), "x", now.Command{Op: now.Play}); err == nil {
 		t.Error("a reporter with neither an address nor a wait takes no commands")
 	}
 }

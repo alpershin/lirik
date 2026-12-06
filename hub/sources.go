@@ -186,7 +186,7 @@ func (h *Hub) Post(ctx context.Context, id int64, secret string, body []byte) (a
 	if want == "" || !same(secret, want) {
 		return nil, fmt.Errorf("%w: wrong secret", ErrForbidden)
 	}
-	return hk.Post(ctx, body)
+	return h.answer(ctx, id, hk, body)
 }
 
 // HookSecret is the secret posts to hook source id carry.

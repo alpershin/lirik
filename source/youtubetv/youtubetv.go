@@ -19,26 +19,20 @@ import (
 	"sync"
 	"time"
 
-	"github.com/zcag/wisp/internal/connector"
-	"github.com/zcag/wisp/internal/core"
-	"github.com/zcag/wisp/internal/youtube"
+	"github.com/zcag/lirik/now"
+	"github.com/zcag/lirik/song"
+	"github.com/zcag/lirik/source"
 )
 
 func init() {
-	connector.Register(connector.Info{
-		Channel:     core.YouTubeTV,
-		Name:        "YouTube on TV",
-		Color:       "#FF0000",
-		Mark:        connector.Mark{Path: "M3 5h18v12H3zM8 21h8M10 8.5v5l4.5-2.5z", Line: true},
-		Description: "The songs YouTube plays on your TV in Now playing, with their lyrics and the controls.",
-		Factory: func(env connector.Env) (connector.Connector, error) {
-			return newTV(env, loungeBase), nil
-		},
-	})
+	source.Register(source.Kind{Name: "youtubetv", Label: "YouTube on TV",
+		Description: "The songs YouTube plays on your TV (any TV with the YouTube app: Android TV, Apple TV, smart TVs), with the controls.",
+		Setup:       &form,
+		New:         func(env source.Env) (now.Source, error) { return newTV(env, loungeBase), nil }})
 }
 
 const (
-	loungeBase = "https://www.youtube.com/api/lounge"
+	loungeBase = "https://www.song.com/api/lounge"
 	kvScreen   = "screen"
 	deaf       = 2 * time.Minute
 	offlineFor = 30 * time.Second
@@ -46,12 +40,10 @@ const (
 	retrySong  = 2 * time.Minute
 )
 
-var form = connector.SetupInfo{Kind: "form",
-	Message: "On the TV, open YouTube, go to Settings, Link with TV code, and enter the code it shows. The TV lists Wisp among its linked devices, where it can be removed.",
-	Fields:  []connector.Field{{Name: "code", Label: "TV code", Type: "text", Required: true, Placeholder: "123 456 789 012"}},
+var form = source.Form{
+	Message: "On the TV, open YouTube, go to Settings, Link with TV code, and enter the code it shows. The TV lists lirik among its linked devices, where it can be removed.",
+	Fields:  []source.Field{{Name: "code", Label: "TV code", Type: "text", Required: true, Placeholder: "123 456 789 012"}},
 }
-
-var expired = connector.Expired("The TV no longer knows Wisp", "Link again with a new code from YouTube's Settings, Link with TV code.", connector.FixRelink)
 
 type playing struct {
 	video      string
@@ -64,15 +56,15 @@ type playing struct {
 }
 
 type known struct {
-	video youtube.Video
-	song  *youtube.Song
+	video song.Video
+	song  *song.Song
 	until time.Time
 }
 
 type TV struct {
-	env       connector.Env
+	env       source.Env
 	l         *lounge
-	yt        *youtube.Client
+	yt        *song.Client
 	submitted chan struct{}
 	now       func() time.Time
 
@@ -84,10 +76,10 @@ type TV struct {
 	heard   time.Time
 }
 
-func newTV(env connector.Env, base string) *TV {
+func newTV(env source.Env, base string) *TV {
 	return &TV{
-		env: env, l: &lounge{http: &http.Client{Timeout: 15 * time.Second}, base: base, name: "Wisp"},
-		yt: youtube.NewClient(), submitted: make(chan struct{}, 1), now: time.Now,
+		env: env, l: &lounge{http: &http.Client{Timeout: 15 * time.Second}, base: base, name: "lirik"},
+		yt: song.NewClient(), submitted: make(chan struct{}, 1), now: time.Now,
 		songs: map[string]known{}, looking: map[string]bool{},
 	}
 }
@@ -128,7 +120,7 @@ func (tv *TV) keep(ctx context.Context, s screen) error {
 }
 
 func (tv *TV) Run(ctx context.Context) error {
-	defer tv.env.Sink.Ephemeral(connector.NowPlaying{})
+	defer tv.env.Report(nil)
 	for {
 		select {
 		case <-tv.submitted:
@@ -138,7 +130,7 @@ func (tv *TV) Run(ctx context.Context) error {
 			return err
 		}
 		if _, ok := tv.screen(); !ok {
-			tv.env.Status.NeedsSetup(form)
+			tv.env.Status(source.Waiting, "Link with the TV: enter the code from YouTube's Settings, Link with TV code")
 		} else if err := tv.follow(ctx); err != nil {
 			return err
 		}
@@ -164,11 +156,14 @@ func (tv *TV) follow(ctx context.Context) error {
 			return nil
 		case errors.Is(err, errUnlinked):
 			tv.env.Log.Warn("the TV no longer knows the link")
-			tv.env.Status.Session(expired)
-			tv.env.Status.Set(connector.StateDisconnected, "The TV no longer knows Wisp: link again")
-			return nil
+			tv.env.Status(source.Waiting, "The TV no longer knows lirik: link again with a new code")
+			s, _ := tv.screen()
+			s.Token, s.ID = "", ""
+			tv.mu.Lock()
+			tv.scr = nil
+			tv.mu.Unlock()
+			return tv.env.KV.Delete(ctx, kvScreen)
 		case errors.Is(err, errToken):
-			tv.env.Status.Refused()
 			s, _ := tv.screen()
 			s.Token = ""
 			if err := tv.keep(ctx, s); err != nil {
@@ -180,7 +175,7 @@ func (tv *TV) follow(ctx context.Context) error {
 			fails++
 			wait := min(time.Duration(1<<min(fails, 6))*2*time.Second, 2*time.Minute)
 			tv.env.Log.Warn("lounge failed", "err", err, "retryIn", wait)
-			tv.env.Status.Set(connector.StateDisconnected, err.Error())
+			tv.env.Status(source.Failed, err.Error())
 			select {
 			case <-ctx.Done():
 				return nil
@@ -216,7 +211,6 @@ func (tv *TV) session(ctx context.Context) error {
 			return err
 		}
 	}
-	tv.env.Status.Session(connector.Healthy())
 	for waited := false; ; waited = true {
 		on, err := tv.l.online(ctx, s.Token)
 		if err != nil {
@@ -227,7 +221,7 @@ func (tv *TV) session(ctx context.Context) error {
 		}
 		if !waited {
 			tv.env.Log.Info("the TV is off")
-			tv.env.Status.Set(connector.StateConnected, "The TV is off")
+			tv.env.Status(source.Connected, "The TV is off")
 		}
 		tv.hear()
 		select {
@@ -250,7 +244,7 @@ func (tv *TV) session(ctx context.Context) error {
 		return err
 	}
 	tv.env.Log.Info("joined the TV's lounge")
-	tv.env.Status.Set(connector.StateConnected, "")
+	tv.env.Status(source.Connected, "")
 	tv.hear()
 	tv.l.command(ctx, s, "getNowPlaying", nil)
 	lctx, stop := context.WithCancel(ctx)
@@ -398,31 +392,31 @@ func (tv *TV) report() {
 	tv.mu.Lock()
 	c := tv.cur
 	k := tv.songs[c.video]
-	device := tv.env.Account.Label
+	device := tv.env.Label
 	if tv.scr != nil && device == "" {
 		device = tv.scr.Name
 	}
 	tv.mu.Unlock()
-	var sessions []connector.MediaSession
+	var sessions []now.Session
 	if s, ok := session(c, k, device); ok {
 		sessions = append(sessions, s)
 	}
-	tv.env.Sink.Ephemeral(connector.NowPlaying{Sessions: sessions})
+	tv.env.Report(sessions)
 }
 
 // session is what plays as Now playing shows it; ok is false when nothing
 // plays or what plays is not a song.
-func session(c playing, k known, device string) (connector.MediaSession, bool) {
+func session(c playing, k known, device string) (now.Session, bool) {
 	if c.video == "" || k.song == nil || !slices.Contains([]string{"1", "2", "3"}, c.state) {
-		return connector.MediaSession{}, false
+		return now.Session{}, false
 	}
 	dur := c.durationMs
 	if dur == 0 {
 		dur = k.video.DurationMs
 	}
-	t := core.Track{
+	t := now.Track{
 		ID: c.video, Title: k.song.Title, Artists: k.song.Artists, Album: k.song.Album, DurationMs: dur, AudioMs: k.song.AudioMs,
-		Art: k.song.Art, Link: "https://www.youtube.com/watch?v=" + c.video,
+		Art: k.song.Art, Link: "https://www.song.com/watch?v=" + c.video,
 	}
 	if t.Art == "" {
 		t.Art = "https://i.ytimg.com/vi/" + c.video + "/hqdefault.jpg"
@@ -431,20 +425,20 @@ func session(c playing, k known, device string) (connector.MediaSession, bool) {
 	if dur > 0 {
 		pos = min(pos, dur)
 	}
-	can := []connector.MediaOp{connector.MediaPlay, connector.MediaPause, connector.MediaSeek, connector.MediaVolume}
+	can := []now.Op{now.Play, now.Pause, now.Seek, now.Volume}
 	if c.next {
-		can = append(can, connector.MediaNext)
+		can = append(can, now.Next)
 	}
 	if c.prev {
-		can = append(can, connector.MediaPrevious)
+		can = append(can, now.Previous)
 	}
-	return connector.MediaSession{
+	return now.Session{
 		ID: "tv", Player: "YouTube", Device: device, DeviceKind: "tv", Track: t,
 		Playing: c.state == "1", PositionMs: pos, At: c.at, Volume: c.volume, Can: can,
 	}, true
 }
 
-func (tv *TV) RefreshPlayer(ctx context.Context) error {
+func (tv *TV) Refresh(ctx context.Context) error {
 	s, ok := tv.screen()
 	if !ok || !tv.l.joined() {
 		return nil
@@ -452,23 +446,23 @@ func (tv *TV) RefreshPlayer(ctx context.Context) error {
 	return tv.l.command(ctx, s, "getNowPlaying", nil)
 }
 
-func (tv *TV) Control(ctx context.Context, session string, c connector.MediaCommand) error {
+func (tv *TV) Control(ctx context.Context, session string, c now.Command) error {
 	s, ok := tv.screen()
 	if !ok {
 		return errors.New("youtube: not linked with a TV")
 	}
 	switch c.Op {
-	case connector.MediaPlay:
+	case now.Play:
 		return tv.l.command(ctx, s, "play", nil)
-	case connector.MediaPause:
+	case now.Pause:
 		return tv.l.command(ctx, s, "pause", nil)
-	case connector.MediaNext:
+	case now.Next:
 		return tv.l.command(ctx, s, "next", nil)
-	case connector.MediaPrevious:
+	case now.Previous:
 		return tv.l.command(ctx, s, "previous", nil)
-	case connector.MediaSeek:
+	case now.Seek:
 		return tv.l.command(ctx, s, "seekTo", map[string]string{"newTime": seconds(max(c.PositionMs, 0))})
-	case connector.MediaVolume:
+	case now.Volume:
 		return tv.l.command(ctx, s, "setVolume", map[string]string{"volume": strconv.Itoa(min(max(c.Volume, 0), 100))})
 	}
 	return errors.New("youtube on TV does not take " + string(c.Op))
@@ -487,19 +481,6 @@ func (tv *TV) Probe(ctx context.Context) error {
 		return errors.New("youtube: nothing from the TV's lounge for " + quiet.Round(time.Second).String())
 	}
 	return nil
-}
-
-func (tv *TV) CheckSession(ctx context.Context) (connector.Session, error) {
-	s, ok := tv.screen()
-	if !ok {
-		return connector.Session{}, errors.New("youtube: not linked with a TV")
-	}
-	if _, err := tv.l.token(ctx, s.ID); errors.Is(err, errUnlinked) {
-		return expired, nil
-	} else if err != nil {
-		return connector.Session{}, err
-	}
-	return connector.Healthy(), nil
 }
 
 func (tv *TV) Submit(ctx context.Context, input map[string]string) error {
@@ -536,7 +517,7 @@ func deviceID() string {
 	return h[0:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:]
 }
 
-// Logout forgets the link; the TV still lists Wisp until it is removed there.
+// Logout forgets the link; the TV still lists lirik until it is removed there.
 func (tv *TV) Logout(ctx context.Context) error {
 	tv.mu.Lock()
 	tv.scr = nil
