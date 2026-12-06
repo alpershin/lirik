@@ -63,8 +63,36 @@ func (s *Server) routes() {
 		if err != nil {
 			return nil, err
 		}
+		if l != nil && q.Get("extras") == "make" && l.Extras == nil && s.Hub.ExtrasOn() {
+			if l, err = s.Hub.MakeExtras(r.Context(), hub.Song{Title: t.Title, Artist: q.Get("artist"), Album: t.Album, DurationMs: t.DurationMs, AudioMs: t.AudioMs}); err != nil {
+				return nil, err
+			}
+		}
 		return map[string]any{"lyrics": l, "state": state}, nil
 	})
+	s.owner("POST /api/v1/lyrics/extras", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		var song hub.Song
+		if err := decode(r, &song); err != nil {
+			return nil, err
+		}
+		l, err := s.Hub.MakeExtras(r.Context(), song)
+		return map[string]any{"lyrics": l}, err
+	})
+	setExtras := func(w http.ResponseWriter, r *http.Request) (any, error) {
+		var g hub.GivenExtras
+		if err := decode(r, &g); err != nil {
+			return nil, err
+		}
+		if r.Method == http.MethodDelete {
+			g.Lines = nil
+		} else if g.Lines == nil {
+			return nil, fmt.Errorf("%w: lines are required, one per line of the lyrics", hub.ErrInvalid)
+		}
+		l, err := s.Hub.SetExtras(r.Context(), g, by(r))
+		return map[string]any{"lyrics": l}, err
+	}
+	s.owner("PUT /api/v1/lyrics/extras", setExtras)
+	s.owner("DELETE /api/v1/lyrics/extras", setExtras)
 	set := func(w http.ResponseWriter, r *http.Request) (any, error) {
 		var g hub.Given
 		if err := decode(r, &g); err != nil {

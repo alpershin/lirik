@@ -38,6 +38,8 @@ report hooks have their own credentials, below.
 - `lyrics.origin` is `manual` (given through this API), `player` (the source's own) or `lookup`. `lyricsState` is `found`,
   `none` or `looking`. An instrumental has `instrumental: true` and no lines.
 - `lyricsFlag` is the song's open entry on the lyrics list.
+- `extras` (top level) is true when lirik can make translations and readings ([Extras](#extras)); `lyrics.extras` and the
+  extra fields on each line are there once they are asked for.
 
 `GET /api/v1/player/live` streams the same view as server-sent events: now, then whole every time it changes, with a comment every
 25 s.
@@ -74,6 +76,36 @@ drops lyrics given before.
 `lyrics` (with `lines`, `synced`, `source`, `url`, `note` and `at`, when they were given). Where it was heard comes from the
 session the lyrics were set for, else the song's entry on the list, else the next time it plays. Drop one with `DELETE /api/v1/lyrics`
 and its `title`, `artist` and `durationMs`.
+
+### Extras
+
+With a provider set up (`--extras-url`, below), lirik makes what goes beside a song's words, once per set of words, when a
+screen asks for it: one call to the model for the whole song, kept for good. A re-timing keeps them; changed words make new
+ones on the next ask.
+
+```json
+"lyrics": {"synced": true,
+  "lines": [{"at": 2000, "text": "La Maritza, c'est ma rivière", "lang": "fr", "translation": "The Maritza is my river",
+             "ipa": "la ma.ʁit.za sɛ ma ʁi.vjɛʁ", "respell": "lah mah-REET-sah, seh mah ree-VYAIR", "section": "verse",
+             "note": "The Maritza is the main river of Bulgaria, where the singer was born."}],
+  "extras": {"state": "ready", "lang": "en", "language": "fr", "languages": ["fr"], "title": "",
+             "about": "The singer remembers the river of her childhood...", "background": "Sylvie Vartan was born in Bulgaria...",
+             "themes": ["exile", "memory"], "mood": "nostalgic", "explicit": false, "original": null,
+             "by": "claude-sonnet-5-5", "at": "2026-12-06T19:07:28Z"}}
+```
+
+- On each line: `lang`, `translation` (empty when the line is already in `extras.lang`), `ipa`, `respell` (how to say it for
+  an English reader; a standard romanization for a non-Latin script), `note` (only where a translation loses something) and
+  `section` (verse, chorus, ...). A line repeated gets the same every time.
+- `extras.state` is `making`, `ready` or `failed` (with `error`; asked again it tries again after ten minutes). No `extras`
+  means none were asked for these words yet. `original` names the song this one covers or adapts, when it does. `own` is
+  true for extras given by hand.
+
+`POST /api/v1/lyrics/extras` with the song (`session`, or `title`, `artist`, `durationMs`) makes them and answers at once with
+the lyrics, `making`; the live view has them when they are ready. `GET /api/v1/lyrics?...&extras=make` does the same.
+`PUT /api/v1/lyrics/extras` gives them by hand: the song, `song` (the fields of `extras`) and `lines`, exactly one per line of
+the lyrics shown, in order; they win over made ones and are never made over. `DELETE /api/v1/lyrics/extras` with the song
+drops what is kept, so the next ask makes them again.
 
 ### The lyrics list
 
@@ -128,15 +160,17 @@ Any player of your own reports to a **Report hook** source. Post to its path wit
   `artColor`, `lyricsFlag`). It is answered early when that changes, so a player shows lyrics set elsewhere within a moment.
 - `flagLyrics: {"session", "problem", "note", "atMs"}` puts one of its sessions on the lyrics list; `{"session", "clear": true}`
   takes it off.
+- `makeExtras: ["tab-1"]` asks lirik to make the [extras](#extras) of what those sessions show, while it can (the answer says
+  `"extras": true`); they come back in `sessions` like the rest.
 
 ## The public page
 
 `/nowplaying` is the page; it reads `GET /nowplaying/state` and `GET /nowplaying/live` (`?k=&c=`, the keys unlocking gave).
 `POST /nowplaying/unlock` `{"passcode"}` gives `{"key", "control"}`; `POST /nowplaying/control` and `/nowplaying/flag` take
-`control`. The owner turns it on with `PUT /api/v1/share` `{"passcode": "...", "controlPasscode": "..."}` (`""` for none) and
+`control`. `POST /nowplaying/extras` `{"k", "c"}` makes the [extras](#extras) of the song the page shows. The owner turns it on with `PUT /api/v1/share` `{"passcode": "...", "controlPasscode": "..."}` (`""` for none) and
 off with `DELETE /api/v1/share`.
 
 ## MCP
 
 `/mcp` is a streamable HTTP MCP server, with a token like the rest. Tools: `now_playing`, `lyrics_list`, `get_lyrics`,
-`set_lyrics`, `flag_lyrics`, `resolve_lyrics`, `history`.
+`set_lyrics`, `flag_lyrics`, `resolve_lyrics`, `make_extras`, `set_extras`, `history`.

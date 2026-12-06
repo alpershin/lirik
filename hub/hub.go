@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/zcag/lirik/extras"
 	"github.com/zcag/lirik/lyrics"
 	"github.com/zcag/lirik/now"
 	"github.com/zcag/lirik/store"
@@ -43,9 +44,11 @@ type Playing struct {
 
 // View is every session, the one to show first first, and the server's
 // clock so clients can extrapolate positions from At.
+// Extras says whether lirik can make extras of lyrics on request.
 type View struct {
 	Sessions []Playing `json:"sessions"`
 	Now      time.Time `json:"now"`
+	Extras   bool      `json:"extras,omitempty"`
 }
 
 const (
@@ -60,6 +63,9 @@ type Hub struct {
 	// ArtHTTP fetches covers; by default only from public addresses.
 	ArtHTTP *http.Client
 	Lyrics  lyrics.Client
+	// Extras makes translations, readings and notes of lyrics; nil makes
+	// none, though extras given through the API still show.
+	Extras *extras.Maker
 	// ArtPath is where covers are served, followed by their id.
 	ArtPath string
 	// PublicURL is the server's external address, for sources that sign in
@@ -72,6 +78,7 @@ type Hub struct {
 	held    map[int64][]now.Session
 	subs    map[chan struct{}]struct{}
 	lyr     lyricsState
+	ext     extrasState
 	art     artState
 	plays   playLog
 	share   shareState
@@ -105,6 +112,7 @@ func (h *Hub) Start(ctx context.Context) error {
 	if err := h.startLyrics(ctx); err != nil {
 		return err
 	}
+	h.startExtras()
 	h.art.init()
 	if err := h.Store.EndOpenPlays(ctx); err != nil {
 		return err
@@ -210,7 +218,7 @@ func eqPtr[T comparable](a, b *T) bool { return (a == nil) == (b == nil) && (a =
 // hour, most recent first.
 func (h *Hub) View() View {
 	t := time.Now()
-	v := View{Sessions: []Playing{}, Now: t}
+	v := View{Sessions: []Playing{}, Now: t, Extras: h.Extras != nil}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for id, sessions := range h.held {
@@ -249,6 +257,7 @@ func (h *Hub) playing(src store.Source, s now.Session) Playing {
 		p.Art, p.ArtColor = h.ArtPath+id, h.art.color[id]
 	}
 	p.Lyrics, p.LyricsState = h.lyricsOf(s.Track)
+	p.Lyrics = h.withExtras(p.Lyrics)
 	p.LyricsFlag = h.lyr.flagFor(s.Track)
 	return p
 }

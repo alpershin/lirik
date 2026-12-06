@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/zcag/lirik/extras"
 	"github.com/zcag/lirik/hub"
 	"github.com/zcag/lirik/server"
 	_ "github.com/zcag/lirik/source/demo"
@@ -42,6 +43,11 @@ Settings come from flags or the environment:
   --public-url / LIRIK_PUBLIC_URL  lirik's address as others reach it, for sign-in callbacks
   --trust / LIRIK_TRUST            networks treated as the owner without a token, comma separated CIDRs
   --proxies / LIRIK_PROXIES        reverse proxies whose X-Forwarded-For is believed, comma separated CIDRs
+  --extras-url / LIRIK_EXTRAS_URL  an OpenAI-compatible endpoint (up to /v1) that makes translations, readings and notes of
+                                   lyrics on request; off without one
+  --extras-model / LIRIK_EXTRAS_MODEL  the model it runs
+  --extras-key / LIRIK_EXTRAS_KEY  its API key, if it needs one
+  --extras-lang / LIRIK_EXTRAS_LANG  what lyrics are translated into, ISO 639-1 (default en)
 `
 
 func main() {
@@ -78,6 +84,11 @@ func main() {
 	public := fs.String("public-url", env("LIRIK_PUBLIC_URL", ""), "")
 	trust := fs.String("trust", env("LIRIK_TRUST", ""), "")
 	proxies := fs.String("proxies", env("LIRIK_PROXIES", ""), "")
+	ex := &extras.Maker{}
+	fs.StringVar(&ex.URL, "extras-url", env("LIRIK_EXTRAS_URL", ""), "")
+	fs.StringVar(&ex.Model, "extras-model", env("LIRIK_EXTRAS_MODEL", ""), "")
+	fs.StringVar(&ex.Key, "extras-key", env("LIRIK_EXTRAS_KEY", ""), "")
+	fs.StringVar(&ex.Lang, "extras-lang", env("LIRIK_EXTRAS_LANG", "en"), "")
 	fs.Usage = func() { fmt.Print(usage) }
 	fs.Parse(args)
 	if err := os.MkdirAll(*data, 0o700); err != nil {
@@ -92,7 +103,12 @@ func main() {
 	defer stop()
 	switch cmd {
 	case "serve":
-		err = serve(ctx, st, *addr, *public, prefixes(*trust), prefixes(*proxies))
+		if ex.URL == "" {
+			ex = nil
+		} else if ex.Model == "" {
+			fail(errors.New("--extras-url needs --extras-model"))
+		}
+		err = serve(ctx, st, *addr, *public, prefixes(*trust), prefixes(*proxies), ex)
 	case "token":
 		if fs.NArg() != 1 {
 			fail(errors.New("lirik token NAME"))
@@ -120,12 +136,12 @@ func main() {
 	}
 }
 
-func serve(ctx context.Context, st *store.Store, addr, public string, trust, proxies []netip.Prefix) error {
+func serve(ctx context.Context, st *store.Store, addr, public string, trust, proxies []netip.Prefix, ex *extras.Maker) error {
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	if toks, err := st.Tokens(ctx); err == nil && len(toks) == 0 && len(trust) == 0 {
 		log.Info("no tokens yet: make one with `lirik token NAME` and sign in to the web app with it")
 	}
-	h := &hub.Hub{Store: st, Log: log, PublicURL: public}
+	h := &hub.Hub{Store: st, Log: log, PublicURL: public, Extras: ex}
 	if err := h.Start(ctx); err != nil {
 		return err
 	}

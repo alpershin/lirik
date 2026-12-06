@@ -37,6 +37,12 @@ type (
 	setOut struct {
 		Lyrics *now.Lyrics `json:"lyrics,omitempty"`
 	}
+	makeExtrasIn struct {
+		hub.Song
+	}
+	setExtrasIn struct {
+		hub.GivenExtras
+	}
 	flagIn struct {
 		hub.FlagRequest
 	}
@@ -80,6 +86,19 @@ func (s *Server) mcpServer(by string) *mcp.Server {
 	mcp.AddTool(m, &mcp.Tool{Name: "set_lyrics", Description: "Give a song lyrics: LRC lines ([mm:ss.xx]text) timed to the recording that plays, or plain lines. They win over the player's and any lookup, show wherever the song plays at that length, and close its list entries. Name the song by session (a playing session's key, with its title as a check) or by title, artist and durationMs. Say where the words came from in source, url and note. Empty text drops lyrics given before."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in setIn) (*mcp.CallToolResult, setOut, error) {
 			l, err := s.Hub.SetLyrics(ctx, in.Given, by)
+			return nil, setOut{l}, err
+		})
+	mcp.AddTool(m, &mcp.Tool{Name: "make_extras", Description: "Make the extras of the lyrics a song shows (its language, what it is about, and each line's translation, IPA, respelling, note and section), with the provider lirik is set up with. It answers at once with state making; get_lyrics shows them once ready (lyrics.extras.state)."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in makeExtrasIn) (*mcp.CallToolResult, setOut, error) {
+			l, err := s.Hub.MakeExtras(ctx, in.Song)
+			return nil, setOut{l}, err
+		})
+	mcp.AddTool(m, &mcp.Tool{Name: "set_extras", Description: "Give or fix a song's extras: song (language, title, about, background, themes, mood, explicit, original) and lines, exactly one per line of the lyrics get_lyrics shows, in order (lang, translation, ipa, respell, note, section). Given extras win over made ones. Empty lines drop them, so they are made again."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in setExtrasIn) (*mcp.CallToolResult, setOut, error) {
+			if len(in.Lines) == 0 {
+				in.Lines = nil
+			}
+			l, err := s.Hub.SetExtras(ctx, in.GivenExtras, by)
 			return nil, setOut{l}, err
 		})
 	mcp.AddTool(m, &mcp.Tool{Name: "flag_lyrics", Description: "Put a song on the lyrics list on the user's word: problem is missing, words, timing or other."},

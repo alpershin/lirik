@@ -50,11 +50,60 @@ type Lyrics struct {
 	Match  string    `json:"match,omitempty"`
 	Note   string    `json:"note,omitempty"`
 	At     time.Time `json:"at,omitzero"`
+	// Extras are what lirik made of the words: the song's language, what
+	// it is about, and each line's translation, reading and notes. They
+	// are made on request, only with a provider set up.
+	Extras *Extras `json:"extras,omitempty"`
 }
 
+// Line is one sung line; its extras come with the lyrics' Extras.
 type Line struct {
 	AtMs int64  `json:"at"`
 	Text string `json:"text"`
+	LineExtras
+}
+
+// LineExtras are one line's extras: its language (ISO 639-1), the line in
+// the extras' language (empty when already in it), how it is said (IPA,
+// and respelled for an English reader or romanized from another script),
+// a note on what a translation loses, and the part of the song it is in.
+type LineExtras struct {
+	Lang        string `json:"lang,omitempty"`
+	Translation string `json:"translation,omitempty"`
+	IPA         string `json:"ipa,omitempty"`
+	Respell     string `json:"respell,omitempty"`
+	Note        string `json:"note,omitempty"`
+	Section     string `json:"section,omitempty"`
+}
+
+// Extras are made once per set of words and kept. State is "making",
+// "ready" or "failed"; the rest is about the song as a whole. Lang is
+// what translations are in; By is the model that made them, or who gave
+// them (Own).
+type Extras struct {
+	State      string    `json:"state"`
+	Lang       string    `json:"lang,omitempty"`
+	Language   string    `json:"language,omitempty"`
+	Languages  []string  `json:"languages,omitempty"`
+	Title      string    `json:"title,omitempty"`
+	About      string    `json:"about,omitempty"`
+	Background string    `json:"background,omitempty"`
+	Themes     []string  `json:"themes,omitempty"`
+	Mood       string    `json:"mood,omitempty"`
+	Explicit   bool      `json:"explicit,omitempty"`
+	Original   *Original `json:"original,omitempty"`
+	By         string    `json:"by,omitempty"`
+	Own        bool      `json:"own,omitempty"`
+	Error      string    `json:"error,omitempty"`
+	At         time.Time `json:"at,omitzero"`
+}
+
+// Original is the song another one covers, adapts or translates.
+type Original struct {
+	Title    string `json:"title"`
+	Artist   string `json:"artist,omitempty"`
+	Language string `json:"language,omitempty"`
+	Note     string `json:"note,omitempty"`
 }
 
 // Session is one player on one device. ID is stable for as long as the

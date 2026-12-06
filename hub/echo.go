@@ -58,15 +58,24 @@ func (h *Hub) answer(ctx context.Context, id int64, hk source.Hook, body []byte)
 	var asked struct {
 		Wait     float64 `json:"waitS"`
 		Sessions []struct {
-			ID string `json:"id"`
+			ID    string `json:"id"`
+			Track struct {
+				Title string `json:"title"`
+			} `json:"track"`
 		} `json:"sessions"`
-		Flag *hookFlag `json:"flagLyrics"`
+		Flag   *hookFlag `json:"flagLyrics"`
+		Extras []string  `json:"makeExtras"`
 	}
 	json.Unmarshal(body, &asked)
 	var ids []string
 	for _, s := range asked.Sessions {
 		if s.ID != "" {
 			ids = append(ids, s.ID)
+		}
+	}
+	for _, s := range asked.Sessions {
+		if slices.Contains(asked.Extras, s.ID) {
+			h.makeSessionExtras(id, s.ID, s.Track.Title)
 		}
 	}
 	flag := func() {
@@ -101,7 +110,7 @@ func (h *Hub) answer(ctx context.Context, id int64, hk source.Hook, body []byte)
 			if res.err != nil {
 				return nil, res.err
 			}
-			return withEcho(res.out, h.echo(id, ids)), nil
+			return withEcho(res.out, h.echo(id, ids), h.Extras != nil), nil
 		case <-changes:
 			if b, _ := json.Marshal(h.echo(id, ids)); string(b) != string(before) {
 				cancel()
@@ -110,7 +119,7 @@ func (h *Hub) answer(ctx context.Context, id int64, hk source.Hook, body []byte)
 	}
 }
 
-func withEcho(out any, echo []Echo) map[string]any {
+func withEcho(out any, echo []Echo, extras bool) map[string]any {
 	m := map[string]any{}
 	if out != nil {
 		b, _ := json.Marshal(out)
@@ -120,6 +129,9 @@ func withEcho(out any, echo []Echo) map[string]any {
 		m["commands"] = []any{}
 	}
 	m["sessions"] = echo
+	if extras {
+		m["extras"] = true
+	}
 	return m
 }
 

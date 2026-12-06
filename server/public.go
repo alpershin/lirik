@@ -81,6 +81,16 @@ func (s *Server) publicRoutes() {
 		}
 		return nil, s.Hub.SharedFlag(r.Context(), req.Control, req.FlagRequest, req.Clear)
 	})
+	s.open("POST "+PublicPath+"/extras", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		var req struct {
+			Key     string `json:"k"`
+			Control string `json:"c"`
+		}
+		if err := decode(r, &req); err != nil {
+			return nil, err
+		}
+		return nil, s.Hub.SharedExtras(r.Context(), req.Key, req.Control)
+	})
 	s.mux.HandleFunc("GET "+PublicPath+"/live", s.publicLive)
 	s.mux.HandleFunc("GET "+PublicPath+"/art/{id}", func(w http.ResponseWriter, r *http.Request) {
 		if _, err := s.Hub.ShareOpen(r.Context(), r.URL.Query().Get("k"), r.URL.Query().Get("c")); err != nil {

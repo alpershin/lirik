@@ -225,6 +225,22 @@ func (h *Hub) SharedFlag(ctx context.Context, control string, req FlagRequest, c
 	return err
 }
 
+// SharedExtras makes the extras of what the page shows, for anyone the
+// page is open to: it is one song, the one playing.
+func (h *Hub) SharedExtras(ctx context.Context, key, control string) error {
+	acc, err := h.ShareOpen(ctx, key, control)
+	if err != nil {
+		return err
+	}
+	for _, p := range h.View().Sessions {
+		if p.Playing || acc.Controls {
+			_, err := h.MakeExtras(ctx, Song{Session: p.Key})
+			return err
+		}
+	}
+	return fmt.Errorf("%w: nothing is playing", store.ErrNotFound)
+}
+
 func (h *Hub) sharedSession(ctx context.Context, control string) (string, error) {
 	acc, err := h.ShareOpen(ctx, "", control)
 	if err != nil && !errors.Is(err, ErrLocked) {
@@ -245,7 +261,7 @@ func (h *Hub) sharedSession(ctx context.Context, control string) (string, error)
 // sees the session whole, paused too.
 func (h *Hub) SharedView(artPath string, controls bool) View {
 	v := h.View()
-	out := View{Sessions: []Playing{}, Now: v.Now}
+	out := View{Sessions: []Playing{}, Now: v.Now, Extras: v.Extras}
 	for _, p := range v.Sessions {
 		if !p.Playing && !controls {
 			continue

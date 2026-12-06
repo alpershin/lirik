@@ -20,13 +20,13 @@ as they are sung: in a browser, on your phone, on your car's screen, beside the 
 play, pause, skip and seek any of those players from any of those screens, and every play is kept for good.
 
 It is one Go binary and one SQLite file, running on your own machine. No account and no cloud: what you play stays
-there, and the only lookups that leave it go to LRCLIB and YouTube.
+there, and the only lookups that leave it go to LRCLIB and YouTube, plus the model you pick if you turn on translations.
 
 ## Contents
 
 [How it fits together](#how-it-fits-together) · [Chrome extension](#chrome-extension-lyrics-on-youtube) ·
 [Phone and car](#phone-and-android-auto) · [Public page](#a-public-page-to-share) · [Terminal](#in-your-terminal) ·
-[Lyrics](#lyrics-that-fit-the-recording) · [Lyrics list and agents](#a-lyrics-list-your-agents-can-work-through) ·
+[Lyrics](#lyrics-that-fit-the-recording) · [Translation and reading](#translation-reading-and-notes) · [Lyrics list and agents](#a-lyrics-list-your-agents-can-work-through) ·
 [History](#history) · [Install](#install) · [API](#api)
 
 ## How it fits together
@@ -151,6 +151,7 @@ Delighting in your company
 Greensleeves was all my joy
 
 $ lirik -pc         # the rest of the song, from the line sung now
+$ lirik -w --with translation   # each line with its translation (or ipa, respell)
 $ lirik -j          # the whole player view as JSON
 $ lirik toggle      # also play, pause, next, prev, vol 40
 ```
@@ -174,6 +175,27 @@ from and opens the record.
 else and follow the song to every player that plays the same recording. The **Your lyrics** page lists them to search,
 read with their times, and drop.
 
+## Translation, reading and notes
+
+For songs in a language you don't speak, lirik can show under each sung line its **translation**, **how to say it**
+(respelled for an English reader, or in IPA; a non-Latin script gets its romanization) and, where a translation loses
+something, a **note**: an idiom, a name, a reference. It also says what the song is about, who made it and whether it covers
+another. One small translate button next to the lyric sizes turns each on, remembered per screen: on the player, the public
+page and the YouTube panel they show small under every line (on the video, the translation as a second line), on the car's
+screen one of them under the line sung now. With all of them off, nothing changes.
+
+They come from a language model you choose, through any OpenAI-compatible endpoint: a hosted one, or your own through
+Ollama or LM Studio. One call per song makes everything for every line, the first time a screen asks for that song, and it
+is kept for good: playing it again, on any player, costs nothing. Without a model set up the button does not show, and
+extras given by hand or by an agent (`set_extras`) still do.
+
+```sh
+lirik serve --extras-url https://api.openai.com/v1 --extras-model "$MODEL" --extras-key "$OPENAI_API_KEY"
+lirik serve --extras-url http://localhost:11434/v1 --extras-model qwen3:30b   # Ollama on this machine
+```
+
+A small local model translates passably but is often wrong on how to say a line; a mid-size hosted model gets both right.
+
 ## A lyrics list your agents can work through
 
 <picture>
@@ -191,7 +213,8 @@ them. Connect one, for example Claude Code:
 claude mcp add --transport http lirik https://lirik.example.com/mcp --header "Authorization: Bearer $LIRIK_TOKEN"
 ```
 
-Its tools: `now_playing`, `lyrics_list`, `get_lyrics`, `set_lyrics`, `flag_lyrics`, `resolve_lyrics`, `history`.
+Its tools: `now_playing`, `lyrics_list`, `get_lyrics`, `set_lyrics`, `flag_lyrics`, `resolve_lyrics`, `make_extras`,
+`set_extras`, `history`.
 
 ## History
 
@@ -229,6 +252,10 @@ lirik serve --addr :8740 --data ~/.local/share/lirik --public-url https://lirik.
 | `--public-url` | `LIRIK_PUBLIC_URL` | lirik's address as your browser reaches it; Spotify's sign-in comes back there |
 | `--trust` | `LIRIK_TRUST` | networks that count as you without a token (your home network, a tailnet), comma-separated CIDRs |
 | `--proxies` | `LIRIK_PROXIES` | reverse proxies whose `X-Forwarded-For` lirik believes |
+| `--extras-url` | `LIRIK_EXTRAS_URL` | an OpenAI-compatible endpoint (up to `/v1`) for [translations and readings](#translation-reading-and-notes); off without one |
+| `--extras-model` | `LIRIK_EXTRAS_MODEL` | the model it runs |
+| `--extras-key` | `LIRIK_EXTRAS_KEY` | its API key, when it needs one |
+| `--extras-lang` | `LIRIK_EXTRAS_LANG` | what lyrics are translated into, `en` by default |
 
 Everything but the public page and the report hooks needs a token (`lirik token NAME`, or under Settings). Put lirik
 behind a reverse proxy with TLS before you let it out of your network, and expose only `/nowplaying` if the public page is
