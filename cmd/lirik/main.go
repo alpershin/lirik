@@ -32,6 +32,7 @@ const usage = `lirik: what plays on every player you have, with its lyrics in ti
   lirik serve            run the server (web app, API, public page)
   lirik token NAME       make an API token called NAME and print it
   lirik backup FILE      write a consistent copy of the database to FILE
+  lirik identify         YouTube video ids on stdin, each video and the song it is as JSON lines on stdout
   lirik import-wisp DIR  bring Wisp's Now playing over (sources, lyrics, the list, plays) from its data folder
 
 Settings come from flags or the environment:
@@ -49,6 +50,10 @@ func main() {
 	}
 	if cmd == "help" || slices.Contains(args, "-h") && cmd != "now" {
 		fmt.Print(usage)
+		return
+	}
+	if cmd == "identify" {
+		identify()
 		return
 	}
 	if cmd == "now" {
