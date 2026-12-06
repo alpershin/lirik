@@ -361,6 +361,28 @@ func (h *Hub) OwnLyrics(s Song) (*now.Lyrics, error) {
 	return h.lyr.ownFor(t), nil
 }
 
+// OwnSong is a song with the lyrics given for it.
+type OwnSong struct {
+	Title      string      `json:"title"`
+	Artist     string      `json:"artist,omitempty"`
+	DurationMs int64       `json:"durationMs,omitempty"`
+	Lyrics     *now.Lyrics `json:"lyrics"`
+}
+
+// Own is every song given lyrics, the newest first.
+func (h *Hub) Own() []OwnSong {
+	h.mu.Lock()
+	out := make([]OwnSong, 0, len(h.lyr.own))
+	for _, o := range h.lyr.own {
+		out = append(out, OwnSong{o.Title, o.Artist, o.DurationMs, o.Lyrics})
+	}
+	h.mu.Unlock()
+	slices.SortFunc(out, func(x, y OwnSong) int {
+		return cmp.Or(y.Lyrics.At.Compare(x.Lyrics.At), strings.Compare(x.Title, y.Title), strings.Compare(x.Artist, y.Artist))
+	})
+	return out
+}
+
 // FlagRequest puts a song on the lyrics list: Problem is missing, words,
 // timing or other; AtMs is where in the track, when it is one place.
 type FlagRequest struct {

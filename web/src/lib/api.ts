@@ -195,6 +195,13 @@ export interface ListEntry extends LyricsFlag {
   resolution?: string
 }
 
+export interface OwnSong {
+  title: string
+  artist?: string
+  durationMs?: number
+  lyrics: Lyrics
+}
+
 export interface Token {
   id: number
   name: string
@@ -224,6 +231,8 @@ export const api = {
   top: (since?: string, until?: string) => req<{ songs: Top[]; artists: Top[] }>('GET', '/api/v1/history/top' + q({ since, until })),
   list: (all = false) => req<{ flags: ListEntry[] }>('GET', '/api/v1/lyrics/list' + (all ? '?all=true' : '')),
   resolve: (id: number, resolution: string) => req<void>('POST', `/api/v1/lyrics/list/${id}/resolve`, { resolution }),
+  own: () => req<{ songs: OwnSong[] }>('GET', '/api/v1/lyrics/own'),
+  dropOwn: (s: OwnSong) => req<void>('DELETE', '/api/v1/lyrics', { title: s.title, artist: s.artist, durationMs: s.durationMs }),
   tokens: () => req<Token[]>('GET', '/api/v1/tokens'),
   newToken: (name: string) => req<{ token: string }>('POST', '/api/v1/tokens', { name }),
   removeToken: (id: number) => req<void>('DELETE', `/api/v1/tokens/${id}`),

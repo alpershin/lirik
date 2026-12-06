@@ -51,7 +51,7 @@ recording's length (a radio edit, a live take and a remaster all differ). Lyrics
 to the album. A small credit says where they came from and opens the record.
 
 Lyrics you give (`PUT /api/v1/lyrics`, LRC or plain lines) are kept for good and follow the song to every player that plays the
-same recording.
+same recording. The web app's Your lyrics page lists them, newest first, to search, read with their times, and drop.
 
 ## The lyrics list
 

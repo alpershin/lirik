@@ -79,6 +79,9 @@ func (s *Server) routes() {
 		}
 		return map[string]any{"lyrics": l}, nil
 	}
+	s.owner("GET /api/v1/lyrics/own", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		return map[string]any{"songs": s.Hub.Own()}, nil
+	})
 	s.owner("PUT /api/v1/lyrics", set)
 	s.owner("DELETE /api/v1/lyrics", set)
 

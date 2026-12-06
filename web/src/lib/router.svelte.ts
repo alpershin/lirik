@@ -1,6 +1,6 @@
-export type Route = 'now' | 'history' | 'lyrics' | 'sources' | 'share' | 'settings'
+export type Route = 'now' | 'history' | 'lyrics' | 'own' | 'sources' | 'share' | 'settings'
 
-const routes: Route[] = ['now', 'history', 'lyrics', 'sources', 'share', 'settings']
+const routes: Route[] = ['now', 'history', 'lyrics', 'own', 'sources', 'share', 'settings']
 
 function parse(): Route {
   const r = location.hash.replace(/^#\/?/, '').split('/')[0] as Route

@@ -69,6 +69,10 @@ with `title` as a check: it is refused when that session has moved on to another
 lines. `source`, `url` and `note` show in the lyrics' credit, the public page's too. `DELETE /api/v1/lyrics` with the same song
 drops lyrics given before.
 
+`GET /api/v1/lyrics/own` is every song given lyrics, `{"songs": [...]}`, newest first: `title`, `artist`, `durationMs` and
+`lyrics` (with `lines`, `synced`, `source`, `url`, `note` and `at`, when they were given). Drop one with `DELETE /api/v1/lyrics`
+and its `title`, `artist` and `durationMs`.
+
 ### The lyrics list
 
 `GET /api/v1/lyrics/list` (`?all=true` for closed ones too) is `{"flags": [...]}`, newest first: `id`, the song as the player
