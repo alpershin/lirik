@@ -1,6 +1,7 @@
-// Package demo is a made-up player: two songs on a loop, one with synced
-// lyrics and one instrumental, taking every command. For trying lirik out,
-// development and tests.
+// Package demo is a made-up player: two traditional songs on a loop with
+// synced lyrics and public domain paintings for covers (Van Gogh's The
+// Starry Night, Monet's Impression, Sunrise), taking every command. For
+// trying lirik out, development and tests.
 package demo
 
 import (
@@ -15,7 +16,7 @@ import (
 )
 
 func init() {
-	source.Register(source.Kind{Name: "demo", Label: "Demo player", Description: "Made-up songs on a loop, with lyrics, to try lirik out.",
+	source.Register(source.Kind{Name: "demo", Label: "Demo player", Description: "Two songs on a loop, with lyrics, to try lirik out.",
 		New: func(env source.Env) (now.Source, error) { return &Demo{env: env, kick: make(chan struct{}, 1)}, nil }})
 }
 
@@ -34,15 +35,19 @@ func init() {
 }
 
 var Songs = []now.Track{
-	{ID: "s1", Title: "Paper Lanterns", Artists: []string{"The Night Shift"}, Album: "Low Tide", DurationMs: 48000, Link: "https://example.com/songs/s1",
-		Lyrics: &now.Lyrics{Synced: true, Source: "Demo", Lines: []now.Line{
-			{AtMs: 2000, Text: "Paper lanterns on the water"}, {AtMs: 7000, Text: "Drifting where the river bends"},
-			{AtMs: 12000, Text: "Every light a little quieter"}, {AtMs: 17000, Text: "Than the one that came before"},
-			{AtMs: 22000, Text: ""}, {AtMs: 26000, Text: "Hold the line, hold the line"},
-			{AtMs: 31000, Text: "Till the morning finds us"}, {AtMs: 36000, Text: "Hold the line, hold the line"},
-			{AtMs: 41000, Text: "Paper lanterns, all of us"}}}},
-	{ID: "s2", Title: "Static Bloom", Artists: []string{"Mira Vale", "Odd Hours"}, Album: "Signals", DurationMs: 36000, Link: "https://example.com/songs/s2",
-		Lyrics: &now.Lyrics{Instrumental: true, Source: "Demo", Lines: []now.Line{}}},
+	{ID: "s1", Title: "Scarborough Fair", Artists: []string{"The Night Shift"}, Album: "Old Roads", DurationMs: 62000, Link: "https://example.com/songs/s1",
+		Lyrics: &now.Lyrics{Synced: true, Source: "Traditional", Lines: []now.Line{
+			{AtMs: 3000, Text: "Are you going to Scarborough Fair?"}, {AtMs: 9000, Text: "Parsley, sage, rosemary and thyme"},
+			{AtMs: 15000, Text: "Remember me to one who lives there"}, {AtMs: 21000, Text: "She once was a true love of mine"},
+			{AtMs: 28000, Text: "Tell her to make me a cambric shirt"}, {AtMs: 34000, Text: "Parsley, sage, rosemary and thyme"},
+			{AtMs: 40000, Text: "Without any seam or needlework"}, {AtMs: 46000, Text: "Then she shall be a true love of mine"},
+			{AtMs: 54000, Text: ""}}}},
+	{ID: "s2", Title: "Greensleeves", Artists: []string{"Mira Vale"}, Album: "Harbour Lights", DurationMs: 52000, Link: "https://example.com/songs/s2",
+		Lyrics: &now.Lyrics{Synced: true, Source: "Traditional", Lines: []now.Line{
+			{AtMs: 2500, Text: "Alas, my love, you do me wrong"}, {AtMs: 8500, Text: "To cast me off discourteously"},
+			{AtMs: 14500, Text: "For I have loved you well and long"}, {AtMs: 20500, Text: "Delighting in your company"},
+			{AtMs: 27000, Text: "Greensleeves was all my joy"}, {AtMs: 33000, Text: "Greensleeves was my delight"},
+			{AtMs: 39000, Text: "Greensleeves was my heart of gold"}, {AtMs: 45000, Text: "And who but my lady Greensleeves?"}}}},
 }
 
 type Demo struct {

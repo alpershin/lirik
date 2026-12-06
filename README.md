@@ -7,7 +7,7 @@ plays. It finds the song, finds its lyrics and scrolls them as they are sung, le
 you are, and keeps every play for good. It is one Go binary and one SQLite file on your own machine.
 
 <picture>
-  <img src="docs/img/now.webp" alt="lirik's player: on the left the cover of Paper Lanterns by The Night Shift, glowing lanterns over water, with the progress bar, previous, pause, next, shuffle and repeat, and the desk speaker it plays on. On the right the lyrics, large, the line sung now lit and the ones around it fading, over a backdrop tinted by the cover.">
+  <img src="docs/img/now.webp" alt="lirik's player: on the left the cover of Scarborough Fair by The Night Shift, Van Gogh's The Starry Night, with the progress bar, previous, pause, next, shuffle and repeat, and the desk speaker it plays on. On the right the lyrics, large, the line sung now lit and the ones around it fading, over a backdrop tinted by the cover.">
 </picture>
 
 - **[Every player, one place](#players).** Spotify, YouTube on any TV, YouTube and YouTube Music in Chrome, every app on your Android phone, and your own players through a small hook.
@@ -76,7 +76,7 @@ of yours can find the words, time them to the recording and set them.
   or menu bar; `lirik -pcr` prints the rest of the song.
 
 <picture>
-  <img src="docs/img/public-phone.webp" width="300" alt="The public page on a phone: the lyrics of Paper Lanterns large over a dark tinted backdrop, the line sung now lit, the title, artist and progress under them.">
+  <img src="docs/img/public-phone.webp" width="300" alt="The public page on a phone: the lyrics of Scarborough Fair large over a dark tinted backdrop, the line sung now lit, the title, artist and progress under them.">
 </picture>
 
 ## History

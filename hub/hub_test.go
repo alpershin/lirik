@@ -46,7 +46,7 @@ func TestDemoPlaysWithLyricsAndControls(t *testing.T) {
 	}
 	v := wait(t, h, func(v View) bool { return len(v.Sessions) == 1 })
 	p := v.Sessions[0]
-	if p.Track.Title != "Paper Lanterns" || p.LyricsState != "found" || p.Lyrics.Origin != "player" || !p.Playing {
+	if p.Track.Title != "Scarborough Fair" || p.LyricsState != "found" || p.Lyrics.Origin != "player" || !p.Playing {
 		t.Fatalf("session %+v", p)
 	}
 	if err := h.Control(ctx, p.Key, now.Command{Op: now.Pause}); err != nil {

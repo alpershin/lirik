@@ -1,4 +1,4 @@
-"""Fills a lirik database with a made-up week of listening, for screenshots.
+"""Run from the repo root. Fills a lirik database with a made-up week of listening, for screenshots.
 
   python3 -I scripts/seed-history.py DATA/lirik.db
 """
@@ -6,8 +6,8 @@ import base64, io, json, random, sqlite3, sys, time
 from PIL import Image, ImageDraw
 
 SONGS = [
-    ("Paper Lanterns", "The Night Shift", "Low Tide", ((18, 30, 72), (120, 50, 110))),
-    ("Static Bloom", "Mira Vale", "Signals", ((12, 80, 78), (230, 120, 90))),
+    ("Scarborough Fair", "The Night Shift", "Old Roads", "s1"),
+    ("Greensleeves", "Mira Vale", "Harbour Lights", "s2"),
     ("Glasshouse", "Odd Hours", "Glasshouse", ((40, 40, 40), (200, 190, 170))),
     ("Northbound", "Ada Lune", "Maps", ((20, 60, 120), (120, 200, 230))),
     ("Saltwater Radio", "The Night Shift", "Low Tide", ((90, 20, 40), (240, 140, 80))),
@@ -17,7 +17,12 @@ SONGS = [
 ]
 DEVICES = [("spotify", "Spotify", "Kitchen speaker", "speaker"), ("player", "YouTube", "Laptop", "computer"), ("player", "Spotify", "Phone", "phone")]
 
-def art(c1, c2):
+def art(c1, c2=None):
+    if isinstance(c1, str):
+        img = Image.open(f"source/demo/covers/{c1}.jpg").resize((96, 96))
+        b = io.BytesIO()
+        img.save(b, "JPEG", quality=80)
+        return "data:image/jpeg;base64," + base64.b64encode(b.getvalue()).decode()
     img = Image.new("RGB", (96, 96))
     d = ImageDraw.Draw(img)
     for y in range(96):
@@ -31,7 +36,7 @@ def art(c1, c2):
 db = sqlite3.connect(sys.argv[1])
 random.seed(4)
 now = int(time.time() * 1000)
-arts = {s[0]: art(*s[3]) for s in SONGS}
+arts = {s[0]: art(s[3]) if isinstance(s[3], str) else art(*s[3]) for s in SONGS}
 weights = [9, 7, 6, 5, 4, 3, 3, 2]
 for day in range(7):
     t = now - day * 86_400_000 - 10 * 3_600_000
