@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -24,6 +26,7 @@ const nowUsage = `lirik now: what plays, from a lirik server.
   lirik -w, --watch    stream: a line per lyric line, "Artist - Title" on a new song, a blank line when it stops
   lirik -j, --json     the whole player view as JSON
   lirik -p, --plain    the lyrics (-c from the current line, -r reversed)
+  lirik play|pause|toggle|next|prev|vol N   control what plays first
 
 The server is LIRIK_URL (default http://127.0.0.1:8740) with LIRIK_TOKEN, or the
 url= and token= lines of ~/.config/lirik/client.
@@ -262,4 +265,54 @@ func watchLines(ctx context.Context, c client) error {
 			}
 		}
 	}
+}
+
+// control runs a playback command on what plays first: play, pause,
+// toggle, next, prev, vol N.
+func control(ctx context.Context, cmd string, args []string) error {
+	c := newClient()
+	v, err := c.view(ctx)
+	if err != nil {
+		return err
+	}
+	if len(v.Sessions) == 0 {
+		return errors.New("nothing is playing")
+	}
+	s := v.Sessions[0]
+	body := map[string]any{"session": s.Key}
+	switch cmd {
+	case "toggle":
+		body["op"] = map[bool]string{true: "pause", false: "play"}[s.Playing]
+	case "prev":
+		body["op"] = "previous"
+	case "vol":
+		if len(args) != 1 {
+			return errors.New("lirik vol 0-100")
+		}
+		n, err := strconv.Atoi(args[0])
+		if err != nil {
+			return err
+		}
+		body["op"], body["volume"] = "volume", n
+	default:
+		body["op"] = cmd
+	}
+	b, _ := json.Marshal(body)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.url+"/api/v1/player/control", bytes.NewReader(b))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.token)
+	req.Header.Set("Content-Type", "application/json")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	if res.StatusCode >= 300 {
+		var e struct{ Error string }
+		json.NewDecoder(res.Body).Decode(&e)
+		return fmt.Errorf("%s: %s", res.Status, e.Error)
+	}
+	return nil
 }

@@ -29,6 +29,7 @@ import (
 const usage = `lirik: what plays on every player you have, with its lyrics in time.
 
   lirik [now]            what plays now (lirik now -h for the stream and print modes)
+  lirik toggle|next|...  control what plays (play, pause, toggle, next, prev, vol N)
   lirik serve            run the server (web app, API, public page)
   lirik token NAME       make an API token called NAME and print it
   lirik backup FILE      write a consistent copy of the database to FILE
@@ -50,6 +51,12 @@ func main() {
 	}
 	if cmd == "help" || slices.Contains(args, "-h") && cmd != "now" {
 		fmt.Print(usage)
+		return
+	}
+	if slices.Contains([]string{"play", "pause", "toggle", "next", "prev", "vol"}, cmd) {
+		if err := control(context.Background(), cmd, args); err != nil {
+			fail(err)
+		}
 		return
 	}
 	if cmd == "identify" {
