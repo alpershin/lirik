@@ -107,12 +107,13 @@ type Command struct {
 }
 
 // Source is a player network lirik reads: Spotify, a TV, a phone, a web
-// page. Run reports every session the source has through report, whole
-// each time and again after every start, when something changes and often
-// enough to correct drift; an empty list says nothing plays. Run returns
-// when ctx ends or the source cannot go on.
+// page. It is made with a report function (see package source) and reports
+// every session it has through it, whole each time and again after every
+// start, when something changes and often enough to correct drift; an empty
+// list says nothing plays. Run returns when ctx ends or the source cannot go
+// on.
 type Source interface {
-	Run(ctx context.Context, report func([]Session)) error
+	Run(ctx context.Context) error
 }
 
 // Refresher asks a source for a report now (a screen showing the player

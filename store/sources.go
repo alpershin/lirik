@@ -22,7 +22,7 @@ type Source struct {
 	CreatedAt time.Time `json:"createdAt"`
 }
 
-func srcAAD(id int64) string           { return fmt.Sprintf("source:%d", id) }
+func srcAAD(id int64) string            { return fmt.Sprintf("source:%d", id) }
 func kvAAD(id int64, key string) string { return fmt.Sprintf("kv:%d:%s", id, key) }
 
 func (s *Store) Sources(ctx context.Context) ([]Source, error) {
