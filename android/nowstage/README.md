@@ -17,7 +17,7 @@ at a moment so the stage can run the clock between updates), a way to observe ch
 Consumed as a Gradle composite build (no publishing): in the app's `settings.gradle.kts`
 
 ```kotlin
-includeBuild(providers.gradleProperty("nowstage.dir").getOrElse("${System.getProperty("user.home")}/proj/nowstage"))
+includeBuild("nowstage")
 ```
 
 and `implementation("io.github.zcag.nowstage:stage:0.1")`. It brings `androidx.car.app:app` (1.9.0-alpha03) and adds
@@ -27,7 +27,7 @@ In a Car App Library app (any category; tested with `androidx.car.app.category.M
 on Android Auto 18.1), push
 `StageScreen(carContext, source, extraActions)`. Android Auto 18.1 hands a media app the surface and accepts the
 navigation template from it (tested on the desktop head unit at 480p, 720p and 1080p); the media card and the map stay
-in their usual places. An IOT app gets the same (Wisp, 2026-12-03), so a host that is not a player itself needs no
+in their usual places. An IOT app gets the same, so a host that is not a player itself needs no
 MediaSession; while it is open the side column shows the map, the player's media card a tap away on the rail.
 
 `StageView` follows its padding as the visible area, so a host can pad it for system bars or its own controls.
