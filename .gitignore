@@ -4,3 +4,9 @@ node_modules/
 web/dist/*
 !web/dist/.keep
 data/
+android/.gradle/
+android/build/
+android/app/build/
+android/.kotlin/
+android/dist/
+android/local.properties

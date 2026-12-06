@@ -1,0 +1,1 @@
+-keepclassmembers class io.github.zcag.lirik.** { @android.webkit.JavascriptInterface <methods>; }
