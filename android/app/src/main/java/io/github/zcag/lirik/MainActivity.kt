@@ -106,6 +106,9 @@ class MainActivity : Activity() {
         }
 
         @JavascriptInterface
+        fun setExtras(json: String) { Prefs(this@MainActivity).extras = json }
+
+        @JavascriptInterface
         fun openStage() = runOnUiThread { startActivity(Intent(this@MainActivity, StageActivity::class.java)) }
 
         @JavascriptInterface

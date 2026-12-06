@@ -1,6 +1,8 @@
 <script lang="ts">
   import { onDestroy, onMount, type Snippet } from 'svelte'
-  import type { FlagLyrics, Playing, Repeat } from '../api'
+  import type { FlagLyrics, MakeExtras, Playing, Repeat } from '../api'
+  import { askExtras } from '../extras.svelte'
+  import LyricsExtras from './LyricsExtras.svelte'
   import { artColors, type ArtColors } from '../artcolor'
   import Icon, { type IconName } from '../common/Icon.svelte'
   import Bars from './Bars.svelte'
@@ -12,8 +14,10 @@
 
   // back is the way out (absent on the public page), actions more buttons
   // at the end of the header, empty what shows when nothing plays, flag how
-  // to flag the lyrics (absent where that is not allowed).
-  let { back, actions, empty, flag }: { back?: { href: string; go: () => void }; actions?: Snippet; empty: Snippet; flag?: FlagLyrics } = $props()
+  // to flag the lyrics (absent where that is not allowed), make how to ask
+  // for their translation and reading.
+  let { back, actions, empty, flag, make }: { back?: { href: string; go: () => void }; actions?: Snippet; empty: Snippet; flag?: FlagLyrics; make?: MakeExtras } =
+    $props()
 
   const s = $derived(current())
   let colors = $state<ArtColors>()
@@ -45,6 +49,8 @@
   const dur = $derived(s?.track.durationMs ?? 0)
   const shown = $derived(drag ?? pos)
   const lyricsShown = $derived(!!s && !['ad', 'talk'].includes(s.track.kind ?? '') && (s.lyricsState === 'looking' || !!s.lyrics))
+
+  $effect(() => askExtras(s, make))
 
   $effect(() => {
     const art = s?.art
@@ -152,6 +158,7 @@
         <button class="ctl" aria-label="Smaller lyrics" disabled={scale === SCALES[0]} onclick={() => resize(-1)}><span class="aa small">A</span></button>
         <button class="ctl" aria-label="Larger lyrics" disabled={scale === SCALES[SCALES.length - 1]} onclick={() => resize(1)}><span class="aa">A</span></button>
       </div>
+      {#if make && (player.extras || s.lyrics?.extras)}<LyricsExtras {s} />{/if}
       <button class="ctl" aria-pressed={focus} aria-label={focus ? 'Show the controls' : 'Only the lyrics'} onclick={toggleFocus}><Icon name={focus ? 'shrink' : 'expand'} size={18} /></button>
     {/if}
     {#if focus && s && canDo(s, s.playing ? 'pause' : 'play') && lyricsShown && view === 'lyrics'}

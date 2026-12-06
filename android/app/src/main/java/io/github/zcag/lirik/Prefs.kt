@@ -22,5 +22,10 @@ class Prefs(c: Context) {
         get() = p.getString("secret", null)
         set(v) = p.edit().putString("secret", v).apply()
 
+    /** What the web app shows beside the lyrics ({"translation", "reading", "notes"}), for the stage and the car. */
+    var extras: String?
+        get() = p.getString("extras", null)
+        set(v) = p.edit().putString("extras", v).apply()
+
     val ready get() = server != null && token != null
 }

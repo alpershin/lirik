@@ -18,6 +18,7 @@ import (
 
 	"github.com/zcag/lirik/hub"
 	"github.com/zcag/lirik/lyrics"
+	"github.com/zcag/lirik/now"
 )
 
 const nowUsage = `lirik now: what plays, from a lirik server.
@@ -26,6 +27,8 @@ const nowUsage = `lirik now: what plays, from a lirik server.
   lirik -w, --watch    stream: a line per lyric line, "Artist - Title" on a new song, a blank line when it stops
   lirik -j, --json     the whole player view as JSON
   lirik -p, --plain    the lyrics (-c from the current line, -r reversed)
+  --with WHAT          each line with its translation, ipa or respell (how to say it); lirik
+                       makes them for the song when it has a provider and none yet
   lirik play|pause|toggle|next|prev|vol N   control what plays first
 
 The server is LIRIK_URL (default http://127.0.0.1:8740) with LIRIK_TOKEN, or the
@@ -136,11 +139,15 @@ func runNow(ctx context.Context, args []string) error {
 		fs.BoolVar(n.p, n.long, false, "")
 		fs.BoolVar(n.p, n.sh, false, "")
 	}
+	with := fs.String("with", "", "")
 	fs.Usage = func() { fmt.Print(nowUsage) }
 	fs.Parse(expand(args))
+	if !slices.Contains([]string{"", "translation", "ipa", "respell"}, *with) {
+		return errors.New("--with is translation, ipa or respell")
+	}
 	c := newClient()
 	if watch {
-		return watchLines(ctx, c)
+		return watchLines(ctx, c, *with)
 	}
 	v, err := c.view(ctx)
 	if err != nil {
@@ -153,6 +160,7 @@ func runNow(ctx context.Context, args []string) error {
 		return nil
 	}
 	s := v.Sessions[0]
+	c.askExtras(ctx, s, *with)
 	skew := time.Since(v.Now)
 	at := -1
 	if s.Lyrics != nil && s.Lyrics.Synced {
@@ -172,14 +180,45 @@ func runNow(ctx context.Context, args []string) error {
 		}
 		for _, l := range lines {
 			fmt.Println(l.Text)
+			if x := extra(l, *with); x != "" {
+				fmt.Println(x)
+			}
 		}
 		return nil
 	}
 	fmt.Println(title(s))
 	if at >= 0 {
-		fmt.Println(s.Lyrics.Lines[at].Text)
+		fmt.Println(withExtra(s.Lyrics.Lines[at], *with))
 	}
 	return nil
+}
+
+func extra(l now.Line, with string) string {
+	switch with {
+	case "translation":
+		return l.Translation
+	case "ipa":
+		return l.IPA
+	case "respell":
+		return l.Respell
+	}
+	return ""
+}
+
+func withExtra(l now.Line, with string) string {
+	if x := extra(l, with); x != "" && l.Text != "" {
+		return l.Text + " · " + x
+	}
+	return l.Text
+}
+
+// askExtras asks lirik to make the extras of what s shows when they are
+// wanted and not there; lirik makes them once, so a second ask is free.
+func (c client) askExtras(ctx context.Context, s hub.Playing, with string) {
+	if with == "" || s.Lyrics == nil || len(s.Lyrics.Lines) == 0 || s.Lyrics.Extras != nil && s.Lyrics.Extras.State != "failed" {
+		return
+	}
+	c.post(ctx, "/api/v1/lyrics/extras", map[string]string{"session": s.Key})
 }
 
 // expand reads combined short flags (-pcr) as separate ones.
@@ -206,7 +245,7 @@ func title(s hub.Playing) string {
 
 // watchLines prints a line per lyric line as it is sung, the song on a new
 // song, and a blank line when nothing plays; it reconnects on its own.
-func watchLines(ctx context.Context, c client) error {
+func watchLines(ctx context.Context, c client, with string) error {
 	out := bufio.NewWriter(os.Stdout)
 	var last string
 	say := func(line string) {
@@ -234,7 +273,7 @@ func watchLines(ctx context.Context, c client) error {
 		}
 	}()
 	var v hub.View
-	var song string
+	var song, asked string
 	var skew time.Duration
 	tick := time.NewTicker(100 * time.Millisecond)
 	defer tick.Stop()
@@ -260,8 +299,12 @@ func watchLines(ctx context.Context, c client) error {
 			say(t)
 		}
 		if l := s.Lyrics; l != nil && l.Synced {
+			if l.Extras == nil && with != "" && asked != song {
+				asked = song
+				go c.askExtras(ctx, *s, with)
+			}
 			if i := lyrics.At(l.Lines, position(*s, time.Now(), skew)); i >= 0 && l.Lines[i].Text != "" {
-				say(l.Lines[i].Text)
+				say(withExtra(l.Lines[i], with))
 			}
 		}
 	}
@@ -297,8 +340,12 @@ func control(ctx context.Context, cmd string, args []string) error {
 	default:
 		body["op"] = cmd
 	}
+	return c.post(ctx, "/api/v1/player/control", body)
+}
+
+func (c client) post(ctx context.Context, path string, body any) error {
 	b, _ := json.Marshal(body)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.url+"/api/v1/player/control", bytes.NewReader(b))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.url+path, bytes.NewReader(b))
 	if err != nil {
 		return err
 	}

@@ -13,6 +13,8 @@
   const chevron = icon('<path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>')
   const flagIcon = icon('<path d="M5 21V4h11l-2 4 2 4H5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>')
   const PROBLEMS = { missing: 'Missing', words: 'Wrong words', timing: 'Out of sync', other: 'Something else' }
+  const translateIcon = icon('<path d="M4 5h9M8.5 3v2M6 5c.6 3.2 2.8 5.8 6 7.5M11 5c-.6 3.4-3.2 6.4-7 8M12.5 21l4-10 4 10M14 17.5h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>')
+  const READINGS = { off: 'Off', respell: 'Say it', ipa: 'IPA' }
   const captionIcon = icon('<rect x="3" y="5" width="18" height="14" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M7 13h4M13 13h4M7 16h7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>')
 
   let view = null
@@ -76,12 +78,19 @@
     <footer>
       <button class="credit" type="button"></button>
       <div class="tools">
+        <button type="button" class="icon extras-toggle" title="Translation and reading">${translateIcon}</button>
         <button type="button" class="icon flag-toggle" title="Lyrics missing or wrong? Flag them in lirik">${flagIcon}</button>
         <button type="button" class="icon overlay-toggle" title="Lyrics on the video (Shift L)">${captionIcon}</button>
         <button type="button" class="icon fold" title="Fold">${chevron}</button>
       </div>
     </footer>
     <div class="about" hidden></div>
+    <div class="extrasbox" hidden>
+      <div class="xrow"><span>Translation</span><button type="button" class="chip" data-x="translation"></button></div>
+      <div class="xrow"><span>Reading</span><div class="chips">${Object.entries(READINGS).map(([k, label]) => `<button type="button" class="chip" data-reading="${k}">${label}</button>`).join('')}</div></div>
+      <div class="xrow"><span>Notes</span><button type="button" class="chip" data-x="notes"></button></div>
+      <div class="xsong"></div>
+    </div>
     <form class="flagbox" hidden>
       <p class="flaghead"></p>
       <div class="problems">${Object.entries(PROBLEMS).map(([k, label]) => `<button type="button" class="chip" data-problem="${k}">${label}</button>`).join('')}</div>
@@ -94,7 +103,7 @@
   const body = $('.body')
 
   const overlay = shell('overlay')
-  overlay.root.append(h('div', 'ov', '<div class="cur"><span class="words"></span></div><div class="nxt"></div>'), h('div', 'toast'))
+  overlay.root.append(h('div', 'ov', '<div class="cur"><span class="words"></span></div><div class="ovx"></div><div class="nxt"></div>'), h('div', 'toast'))
   const ov = overlay.root.querySelector('.ov')
   const toastEl = overlay.root.querySelector('.toast')
 
@@ -150,6 +159,54 @@
     flagbox.scrollIntoView({ block: 'nearest' })
   }
   $('.flag-toggle').onclick = () => openFlag()
+
+  const extrasbox = $('.extrasbox')
+  const prefs = () => view?.extras ?? {}
+  const setPrefs = next => ask({ type: 'extras', extras: { ...prefs(), ...next } })
+  for (const c of extrasbox.querySelectorAll('[data-x]')) c.onclick = () => setPrefs({ [c.dataset.x]: !prefs()[c.dataset.x] })
+  for (const c of extrasbox.querySelectorAll('[data-reading]')) c.onclick = () => setPrefs({ reading: c.dataset.reading })
+  $('.extras-toggle').onclick = () => {
+    extrasbox.hidden = !extrasbox.hidden
+    if (!extrasbox.hidden) flagbox.hidden = $('.about').hidden = true
+  }
+  const langName = (() => {
+    try {
+      const n = new Intl.DisplayNames(undefined, { type: 'language' })
+      return c => (c ? n.of(c) ?? c : '')
+    } catch {
+      return c => c ?? ''
+    }
+  })()
+  function showExtras(v) {
+    const p = v.extras ?? {}
+    const on = Boolean(p.translation || (p.reading && p.reading !== 'off') || p.notes)
+    const t = $('.extras-toggle')
+    t.hidden = v.ad || !(v.extrasOn || v.lyrics?.extras)
+    t.classList.toggle('on', on)
+    for (const c of extrasbox.querySelectorAll('[data-x]')) {
+      c.classList.toggle('on', Boolean(p[c.dataset.x]))
+      c.textContent = p[c.dataset.x] ? 'On' : 'Off'
+    }
+    for (const c of extrasbox.querySelectorAll('[data-reading]')) c.classList.toggle('on', (p.reading ?? 'off') === c.dataset.reading)
+    const x = v.lyrics?.extras
+    const song = extrasbox.querySelector('.xsong')
+    const rows = !x ? [on ? 'Asking lirik for them…' : 'Turn one on and lirik makes it for this song, once.']
+      : x.state === 'making' ? ['Making them for this song, a moment…']
+      : x.state === 'failed' ? [`Couldn't make them: ${x.error ?? ''}`]
+      : [
+          [(x.languages?.length ? x.languages : [x.language]).filter(Boolean).map(langName).join(', '), x.mood, ...(x.themes ?? [])].filter(Boolean).join(' · '),
+          x.title && `“${x.title}”`, x.about, x.background,
+          x.original && `Of ${x.original.title}${x.original.artist ? ` by ${x.original.artist}` : ''}${x.original.note ? `: ${x.original.note}` : ''}`,
+          `${x.own ? 'Given by' : 'Made by'} ${x.by}`,
+        ]
+    song.replaceChildren(...rows.filter(Boolean).map(r => text('p', '', r)))
+  }
+  const readingOf = (x, p) => (p.reading === 'ipa' ? x.ipa : p.reading === 'respell' ? x.respell : '')
+  const ovExtra = x => {
+    const p = view?.extras ?? {}
+    if (view?.lyrics?.extras?.state !== 'ready') return ''
+    return (p.translation && x.translation) || readingOf(x, p) || ''
+  }
   const sendFlag = async flag => {
     for (const b of flagbox.querySelectorAll('.row button')) b.disabled = true
     const r = await ask({ type: 'flag', flag })
@@ -270,12 +327,13 @@
       row.append(text('b', '', k), value)
       return row
     }))
-    const key = `${v.videoId}|${v.lyricsState}|${v.finding && !l}|${JSON.stringify(l)}`
+    showExtras(v)
+    const key = `${v.videoId}|${v.lyricsState}|${v.finding && !l}|${JSON.stringify(l)}|${JSON.stringify(v.extras)}`
     if (key !== lyricsKey) {
       lyricsKey = key
       render(v)
     }
-    if (was?.videoId !== v.videoId) $('.about').hidden = flagbox.hidden = true
+    if (was?.videoId !== v.videoId) $('.about').hidden = flagbox.hidden = extrasbox.hidden = true
   }
 
   function render(v) {
@@ -302,7 +360,7 @@
       body.replaceChildren(h('div', 'eq', '<i></i><i></i><i></i><i></i>'), text('p', '', 'Instrumental'))
     } else if (!l.synced) {
       body.classList.add('plain')
-      body.replaceChildren(...l.lines.map(x => text('p', 'pline', x.text || ' ')))
+      body.replaceChildren(...l.lines.flatMap(x => [text('p', 'pline', x.text || ' '), ...subs(v, x).map(([k, t]) => text('p', 'sub ' + k, t))]))
     } else {
       body.classList.add('synced')
       const kids = [h('div', 'pad top'), h('div', 'intro', '<span class="dots"><i></i><i></i><i></i></span><span class="count"></span>')]
@@ -316,7 +374,7 @@
         b.type = 'button'
         b.dataset.i = i
         b.disabled = !v.can.includes('seek')
-        b.append(text('span', 'words', x.text))
+        b.append(text('span', 'words', x.text), ...subs(v, x).map(([k, t]) => text('span', 'sub ' + k, t)))
         b.onclick = () => { holdUntil = 0; seek(x.at) }
         kids.push(b)
       })
@@ -324,6 +382,13 @@
       body.replaceChildren(...kids)
     }
     body.scrollTop = 0
+  }
+
+  function subs(v, x) {
+    const p = v.extras ?? {}
+    if (v.lyrics?.extras?.state !== 'ready') return []
+    const r = readingOf(x, p)
+    return [r && ['rd', r], p.translation && x.translation && ['tr', x.translation], p.notes && x.note && ['nt', x.note]].filter(Boolean)
   }
 
   function follow(i, instant = false) {
@@ -406,6 +471,7 @@
       overlayKey = key
       const after = singing ? sung(lines, i + 1) : -1
       ov.querySelector('.words').textContent = singing ? lines[i].text : ''
+      ov.querySelector('.ovx').textContent = singing ? ovExtra(lines[i]) : ''
       ov.querySelector('.nxt').textContent = singing
         ? after >= 0 && lines[after].at - lines[i].at < 12000 ? lines[after].text : ''
         : soon >= 0 ? lines[soon].text : ''

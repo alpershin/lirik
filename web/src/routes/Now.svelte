@@ -9,7 +9,7 @@
   let menu = $state(false)
 </script>
 
-<PlayerStage flag={playerApi.flag}>
+<PlayerStage flag={playerApi.flag} make={playerApi.makeExtras}>
   {#snippet actions()}
     <SharePlayer />
     <div class="menu">

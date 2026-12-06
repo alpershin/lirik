@@ -327,6 +327,9 @@ class Stage {
         fun scaleOf(i: Int) = if (!l.timed) 0.8f else 1f - (1f - SMALL) * min(abs(i - f), 1f)
         fun layOf(i: Int, sc: Float): StaticLayout = lay(l.lines[i].text.ifBlank { "♪" }, when { !l.timed -> width / 0.8f; sc > 0.86f -> width; else -> width / 0.86f }, base, BOLD, 4)
         val lays = l.lines.indices.map { layOf(it, scaleOf(it)) }
+        fun subOf(i: Int) = l.lines[i].sub?.takeIf { it.isNotBlank() }?.let { lay(it, width, base * 0.5f, REGULAR, 3) }
+        fun subShown(i: Int) = if (!l.timed) 1f else (1f - abs(i - f) * 2f).coerceIn(0f, 1f)
+        val subs = l.lines.indices.map(::subOf)
         val tops = FloatArray(l.lines.size)
         val hs = FloatArray(l.lines.size)
         var acc = 0f
@@ -334,7 +337,7 @@ class Stage {
             val sc = scaleOf(i)
             val extra = if (speakerShown(l, i) != null) base * 0.46f else 0f
             tops[i] = acc + extra
-            hs[i] = lays[i].height * sc
+            hs[i] = lays[i].height * sc + (subs[i]?.let { (it.height + base * 0.12f) * subShown(i) } ?: 0f)
             acc += extra + hs[i] + gap * (0.6f + 0.4f * sc)
         }
         fun center(i: Int) = tops[i] + hs[i] / 2
@@ -369,6 +372,13 @@ class Stage {
             lay.draw(c)
             c.restore()
             lay.paint.clearShadowLayer()
+            val sub = subs[i]
+            val k = subShown(i)
+            if (sub != null && k > 0f) {
+                sub.paint.color = Color.WHITE
+                sub.paint.alpha = (alpha * 0.78f * k * a).toInt()
+                put(c, sub, r.left, top + lay.height * sc + base * 0.12f)
+            }
         }
         val fadeH = r.height() * 0.2f
         fadePaint.blendMode = BlendMode.DST_IN

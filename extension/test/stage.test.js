@@ -76,3 +76,15 @@ test('the line at a position', () => {
   assert.equal(lineAt(lines, 3500), 2)
   assert.equal(lineAt(lines, 99999), 3)
 })
+
+test("lirik's extras of the extension's own lyrics carry over to them by their words", () => {
+  const echoed = { synced: true, origin: 'player', extras: { state: 'ready', by: 'm' }, lines: [{ at: 1000, text: 'ours', translation: 'mine', ipa: 'aʊɚz' }] }
+  const echo = { id: 'tab-1', trackId: 'v1', lyricsState: 'found', lyrics: echoed }
+  const v = stageView({ s: tab, r: found, local: ours, offsetMs: 0, echo, lirik: null, overlay: true, extras: { translation: true }, extrasOn: true })
+  assert.equal(v.lyrics.origin, 'extension')
+  assert.equal(v.lyrics.extras.state, 'ready')
+  assert.equal(v.lyrics.lines[0].translation, 'mine')
+  assert.equal(v.lyrics.lines[0].at, 1000)
+  assert.deepEqual(v.extras, { translation: true })
+  assert.equal(v.extrasOn, true)
+})

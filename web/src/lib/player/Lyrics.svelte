@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy, tick } from 'svelte'
-  import type { Playing } from '../api'
+  import type { LyricLine, Playing } from '../api'
+  import { extras, readingOf } from '../extras.svelte'
   import { canDo, control, lineAt, positionOf, ticking } from '../player.svelte'
   import Bars from './Bars.svelte'
   import LyricsCredit from './LyricsCredit.svelte'
@@ -104,6 +105,21 @@
   }
 
   const far = (i: number) => Math.min(Math.abs(i - active), 4)
+
+  // Extras show small under each line; in car style only one, and only
+  // under the line sung now. A note shows under the line sung now.
+  const ready = $derived(lyrics?.extras?.state === 'ready')
+  function subs(l: LyricLine, now: boolean): { kind: string; text: string }[] {
+    if (!ready) return []
+    const t = extras.translation ? l.translation : undefined
+    const r = readingOf(l)
+    if (big) return now && (t || r) ? [{ kind: t ? 'tr' : 'rd', text: (t || r)! }] : []
+    return [
+      ...(r ? [{ kind: 'rd', text: r }] : []),
+      ...(t ? [{ kind: 'tr', text: t }] : []),
+      ...(extras.notes && now && l.note ? [{ kind: 'nt', text: l.note }] : []),
+    ]
+  }
 </script>
 
 {#if lyrics?.instrumental}
@@ -130,7 +146,8 @@
           aria-current={i === active ? 'true' : undefined}
           onclick={() => seek(l.at)}
         >
-          <span class="words">{l.text}</span>
+          <span class="words">{l.text}</span>{#if ready && extras.notes && !big && l.note && i !== active}<span class="mark" aria-hidden="true"></span>{/if}
+          {#each subs(l, i === active) as x (x.kind)}<span class="sub {x.kind}">{x.text}</span>{/each}
         </button>
         {#if i === active && gap}<div class="breath" aria-hidden="true"><span class="dots"><i></i><i></i><i></i></span></div>{/if}
       {:else}
@@ -145,6 +162,7 @@
     <p class="note">These lyrics are not synced to the song</p>
     {#each lyrics.lines as l, i (i)}
       <p class="pline">{l.text || ' '}</p>
+      {#each subs(l, true) as x (x.kind)}<p class="sub {x.kind}">{x.text}</p>{/each}
     {/each}
   </div>
 {:else if s.lyricsState === 'looking'}
@@ -201,6 +219,44 @@
   }
   .line:not(:disabled) {
     cursor: pointer;
+  }
+  .sub {
+    display: block;
+    margin-top: 4px;
+    font-size: 0.5em;
+    font-weight: 560;
+    line-height: 1.25;
+    letter-spacing: 0;
+    color: color-mix(in oklab, var(--on-media) 30%, transparent);
+    transition: color var(--dur-5) var(--ease);
+  }
+  .sub.tr {
+    font-style: italic;
+  }
+  .sub.nt {
+    font-size: 0.4em;
+    font-weight: 500;
+    color: color-mix(in oklab, var(--on-media) 55%, transparent);
+  }
+  .line.active .sub {
+    color: color-mix(in oklab, var(--on-media) 70%, transparent);
+  }
+  .mark {
+    display: inline-block;
+    width: 0.16em;
+    height: 0.16em;
+    margin-left: 0.25em;
+    vertical-align: super;
+    border-radius: 50%;
+    background: color-mix(in oklab, var(--on-media) 45%, transparent);
+  }
+  .plain .sub {
+    margin: 0 0 6px;
+    font-size: var(--fs-l);
+  }
+  .big .sub {
+    font-size: 0.6em;
+    color: color-mix(in oklab, var(--on-media) 80%, transparent);
   }
   .line.sung {
     color: color-mix(in oklab, var(--on-media) 46%, transparent);

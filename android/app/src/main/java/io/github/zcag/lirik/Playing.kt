@@ -20,11 +20,15 @@ import java.net.HttpURLConnection
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
 
+/** One line's extras from lirik: the line translated, and how to say it. */
+data class LineExtra(val translation: String, val ipa: String, val respell: String)
+
 /** One player session from lirik's player view (hub.Playing), its position taken at [heardAt] (elapsedRealtime). */
 class Session(
     val key: String, val title: String, val artists: List<String>, val album: String, val kind: String, val durationMs: Long,
     val player: String, val device: String, val playing: Boolean, val positionMs: Long, val heardAt: Long,
     val can: Set<String>, val art: String, val lyrics: Lyrics?, val instrumental: Boolean, val lyricsState: String,
+    val extrasState: String = "", val lineExtras: List<LineExtra> = emptyList(),
 ) {
     fun position(now: Long = SystemClock.elapsedRealtime()) = if (playing) positionMs + (now - heardAt) else positionMs
 
@@ -56,6 +60,8 @@ class Session(
                 },
                 l?.optBoolean("instrumental") == true,
                 o.optString("lyricsState"),
+                l?.optJSONObject("extras")?.optString("state").orEmpty(),
+                lines.map { LineExtra(it.optString("translation"), it.optString("ipa"), it.optString("respell")) },
             )
         }
 
@@ -152,6 +158,16 @@ object Playing {
         }
     }
 
+    private val askedExtras = mutableSetOf<String>()
+
+    /** Asks lirik once per song to make the extras of what [s] shows; lirik keeps them for good. */
+    fun makeExtras(s: Session) {
+        if (!askedExtras.add("${s.key}|${s.title}|${s.lyrics?.lines?.size}")) return
+        worker.execute {
+            runCatching { Net.send(app, "/api/v1/lyrics/extras", JSONObject().put("session", s.key)) }.onFailure { Log.w(TAG, "extras: ${it.message}") }
+        }
+    }
+
     /** A command the way the web client's buttons send it; previous goes back to the start once 3 s are in. */
     fun command(c: Context, cmd: Command) {
         val s = current ?: return
@@ -165,7 +181,7 @@ object Playing {
         if (cmd == Command.PLAY_PAUSE) {
             val now = SystemClock.elapsedRealtime()
             sessions = listOf(Session(s.key, s.title, s.artists, s.album, s.kind, s.durationMs, s.player, s.device, !s.playing,
-                s.position(now), now, s.can, s.art, s.lyrics, s.instrumental, s.lyricsState)) + sessions.drop(1)
+                s.position(now), now, s.can, s.art, s.lyrics, s.instrumental, s.lyricsState, s.extrasState, s.lineExtras)) + sessions.drop(1)
             changed()
         }
         val ctx = c.applicationContext
@@ -204,6 +220,22 @@ class LirikStage(private val c: Context) : NowSource {
             art = Playing.cover(s),
             durationMs = s.durationMs,
         )
-        return NowState(track, s.lyrics, emptyList(), s.playing, s.positionMs, s.heardAt)
+        return NowState(track, withExtras(s), emptyList(), s.playing, s.positionMs, s.heardAt)
+    }
+
+    /** The lyrics with one extra under each line, as picked in the web app: the translation, else how to say it. */
+    private fun withExtras(s: Session): Lyrics? {
+        val l = s.lyrics ?: return null
+        val p = runCatching { JSONObject(Prefs(c).extras ?: "{}") }.getOrDefault(JSONObject())
+        val translation = p.optBoolean("translation")
+        val reading = p.optString("reading", "off")
+        if (!translation && reading == "off" && !p.optBoolean("notes")) return l
+        if (s.extrasState.isEmpty() || s.extrasState == "failed") Playing.makeExtras(s)
+        if (s.extrasState != "ready" || (!translation && reading == "off")) return l
+        return l.copy(lines = l.lines.mapIndexed { i, line ->
+            val x = s.lineExtras.getOrNull(i) ?: return@mapIndexed line
+            val read = when (reading) { "ipa" -> x.ipa; "respell" -> x.respell; else -> "" }
+            line.copy(sub = x.translation.takeIf { translation && it.isNotBlank() } ?: read.ifBlank { null })
+        })
     }
 }

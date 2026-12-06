@@ -120,7 +120,7 @@
 {/snippet}
 
 {#if phase === 'open' || (phase === 'locked' && (key || control))}
-  <PlayerStage flag={controls === 'on' ? playerApi.flagShared(control) : undefined}>
+  <PlayerStage flag={controls === 'on' ? playerApi.flagShared(control) : undefined} make={playerApi.makeExtrasShared(key, control)}>
     {#snippet actions()}
       {#if controls === 'on'}
         <button class="ctl" aria-label="Lock the controls" title="Lock the controls" onclick={forget}><Icon name="lock" size={18} /></button>

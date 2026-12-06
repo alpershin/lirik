@@ -3,7 +3,8 @@ import { toastError } from './ui.svelte'
 
 // player holds what plays on every source as the server last said; skew is
 // this device's clock minus the server's, so positions extrapolate right.
-export const player = $state({ sessions: [] as Playing[], skew: 0, loaded: false, pick: '' })
+// extras says whether lirik can make translations and readings.
+export const player = $state({ sessions: [] as Playing[], skew: 0, loaded: false, pick: '', extras: false })
 
 // A player says nothing for a moment between songs, so what played stays
 // up for EMPTY_GRACE before the page says nothing plays.
@@ -12,6 +13,7 @@ let emptying: ReturnType<typeof setTimeout> | undefined
 
 export function setPlayer(v: PlayerView) {
   player.skew = Date.now() - Date.parse(v.now)
+  player.extras = !!v.extras
   clearTimeout(emptying)
   if (!v.sessions.length && player.sessions.length) {
     emptying = setTimeout(() => (player.sessions = []), EMPTY_GRACE)

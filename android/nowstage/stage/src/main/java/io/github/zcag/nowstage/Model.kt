@@ -23,7 +23,8 @@ fun Track.timing(): String = listOfNotNull(label?.takeIf { it !in line() }, star
 
 fun soonText(ms: Long): String = (ms / 60_000).let { if (it < 1) "under a minute" else "in $it min" }
 
-data class LyricLine(val atMs: Long?, val text: String, val speaker: String? = null)
+/** One line; [sub] is a smaller line shown under it while it is sung (a translation, how to say it). */
+data class LyricLine(val atMs: Long?, val text: String, val speaker: String? = null, val sub: String? = null)
 
 data class Lyrics(val lines: List<LyricLine>, val timed: Boolean, val source: String? = null, val transcript: Boolean = false) {
     fun index(ms: Long): Int = if (!timed) -1 else lines.indexOfLast { it.atMs != null && it.atMs <= ms }

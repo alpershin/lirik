@@ -24,6 +24,32 @@ export type Repeat = 'off' | 'all' | 'one'
 export interface LyricLine {
   at: number
   text: string
+  lang?: string
+  translation?: string
+  ipa?: string
+  respell?: string
+  note?: string
+  section?: string
+}
+
+// LyricsExtras are what lirik made of a song's words (or was given): the
+// song as a whole here, each line's translation, reading and note on its
+// line. state is 'making' until they are made.
+export interface LyricsExtras {
+  state: 'making' | 'ready' | 'failed'
+  lang?: string
+  language?: string
+  languages?: string[]
+  title?: string
+  about?: string
+  background?: string
+  themes?: string[]
+  mood?: string
+  explicit?: boolean
+  original?: { title: string; artist?: string; language?: string; note?: string }
+  by?: string
+  own?: boolean
+  error?: string
 }
 
 export interface Lyrics {
@@ -37,7 +63,11 @@ export interface Lyrics {
   match?: string
   note?: string
   at?: string
+  extras?: LyricsExtras
 }
+
+// MakeExtras asks lirik to make the extras of what a session shows.
+export type MakeExtras = (key: string) => Promise<void>
 
 export type LyricsProblem = 'missing' | 'words' | 'timing' | 'other'
 
@@ -96,6 +126,7 @@ export interface Playing {
 export interface PlayerView {
   sessions: Playing[]
   now: string
+  extras?: boolean
 }
 
 export interface MediaCommand {
@@ -252,5 +283,7 @@ export const playerApi = {
   unlockShared: (passcode: string) => req<{ key: string; control?: string }>('POST', `${NOW_PLAYING}/unlock`, { passcode }),
   controlShared: (control: string, c: MediaCommand) => req<void>('POST', `${NOW_PLAYING}/control`, { control, ...c }),
   flag: ((session, f) => (f ? req<void>('POST', '/api/v1/lyrics/list', { session, ...f }) : req<void>('DELETE', '/api/v1/lyrics/list', { session }))) as FlagLyrics,
+  makeExtras: ((session) => req<void>('POST', '/api/v1/lyrics/extras', { session })) as MakeExtras,
+  makeExtrasShared: (k: string, c: string): MakeExtras => () => req<void>('POST', `${NOW_PLAYING}/extras`, { k, c }),
   flagShared: (control: string): FlagLyrics => (_, f) => req<void>('POST', `${NOW_PLAYING}/flag`, f ? { control, ...f } : { control, clear: true }),
 }

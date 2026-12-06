@@ -18,6 +18,12 @@ const echoes = new Map()
 const shown = new Map()
 let lastPost = null
 let flagNext = null
+let extrasOn = false
+
+async function extrasWanted() {
+  const { extras = {} } = await chrome.storage.local.get('extras')
+  return { extras, wanted: Boolean(extras.translation || (extras.reading && extras.reading !== 'off') || extras.notes) }
+}
 
 const ready = (async () => {
   await chrome.declarativeNetRequest.updateSessionRules({
@@ -99,6 +105,7 @@ async function send({ wait = true } = {}) {
   if (!c.hook || !c.secret) return setLast({ ok: false, error: 'Set the lirik hook in the options' })
   const flagLyrics = flagNext
   flagNext = null
+  const { wanted } = await extrasWanted()
   const sentAt = Date.now()
   const reported = () => mine === latest && setLast({ ok: true, sessions: sessions.length }, sentAt)
   const held = setTimeout(reported, acceptedMs)
@@ -106,7 +113,7 @@ async function send({ wait = true } = {}) {
     const res = await fetch(c.hook, {
       method: 'POST',
       headers: { authorization: 'Bearer ' + c.secret, 'content-type': 'application/json' },
-      body: JSON.stringify({ reporter: c.reporter, ttlS: 120, waitS: wait && sessions.length ? waitS : 0, sessions, ...(flagLyrics && { flagLyrics }) }),
+      body: JSON.stringify({ reporter: c.reporter, ttlS: 120, waitS: wait && sessions.length ? waitS : 0, sessions, ...(flagLyrics && { flagLyrics }), ...(wanted && sessions.length && { makeExtras: sessions.map(s => s.id) }) }),
       signal: AbortSignal.timeout((waitS + 15) * 1000),
     })
     clearTimeout(held)
@@ -118,6 +125,10 @@ async function send({ wait = true } = {}) {
     }
     reported()
     const answer = res.status === 200 ? await res.json().catch(() => null) : null
+    if (answer && extrasOn !== Boolean(answer.extras)) {
+      extrasOn = Boolean(answer.extras)
+      stage()
+    }
     for (const cmd of answer?.commands ?? []) run(cmd)
     if (answer?.sessions) heard(answer.sessions)
     if (mine === latest && sessions.length) post()
@@ -152,6 +163,7 @@ async function views() {
   const offset = await offsets()
   const { overlay = true } = await chrome.storage.local.get('overlay')
   const { hook } = await chrome.storage.local.get('hook')
+  const { extras } = await extrasWanted()
   let url = null
   try { url = new URL(hook).origin + '/playing' } catch {}
   const lirik = { ok: Boolean(lastPost?.ok), error: lastPost?.error ?? null, url }
@@ -160,7 +172,7 @@ async function views() {
     if (!s) return null
     const r = resolved.get(s.videoId)
     const local = r?.lyrics ? shift(r.lyrics, offset(s.videoId)) : null
-    return stageView({ s, r, local, offsetMs: offset(s.videoId), echo: echoes.get(tabId), lirik, overlay, looking: pending.has(s.videoId) })
+    return stageView({ s, r, local, offsetMs: offset(s.videoId), echo: echoes.get(tabId), lirik, overlay, looking: pending.has(s.videoId), extras, extrasOn })
   }
 }
 
@@ -249,6 +261,11 @@ async function handle(msg, sender) {
       await send()
       return lastPost
     }
+    case 'extras':
+      await chrome.storage.local.set({ extras: msg.extras })
+      stage()
+      post()
+      return
     case 'overlay':
       await chrome.storage.local.set({ overlay: msg.on })
       stage()
