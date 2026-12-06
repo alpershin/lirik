@@ -74,7 +74,7 @@
         <div class="main">
           <div class="song">
             <strong>{s.title}</strong>
-            <span class="muted">{s.artist}{s.durationMs ? ' · ' + fmtTime(s.durationMs) : ''}</span>
+            <span class="muted">{[s.artist, s.durationMs ? fmtTime(s.durationMs) : ''].filter(Boolean).join(' · ')}</span>
           </div>
           <span class="tag" class:synced={s.lyrics.synced}>{s.lyrics.synced ? 'Synced' : 'Plain'}</span>
         </div>
@@ -97,8 +97,7 @@
         <dt>Lyrics</dt><dd>{s.lyrics.synced ? 'Synced' : 'Plain'}, {s.lyrics.lines.length} lines</dd>
         <dt>Source</dt>
         <dd>
-          {s.lyrics.source || '-'}{#if s.lyrics.url}
-            · <a href={s.lyrics.url} target="_blank" rel="noreferrer">{host(s.lyrics.url)}</a>{/if}
+          {s.lyrics.source || '-'}{#if s.lyrics.url}{' · '}<a href={s.lyrics.url} target="_blank" rel="noreferrer">{host(s.lyrics.url)}</a>{/if}
         </dd>
         <dt>Set</dt><dd>{when(s.lyrics.at) || '-'}</dd>
       </dl>
