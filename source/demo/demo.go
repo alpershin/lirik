@@ -5,6 +5,8 @@ package demo
 
 import (
 	"context"
+	"embed"
+	"encoding/base64"
 	"sync"
 	"time"
 
@@ -15,6 +17,20 @@ import (
 func init() {
 	source.Register(source.Kind{Name: "demo", Label: "Demo player", Description: "Made-up songs on a loop, with lyrics, to try lirik out.",
 		New: func(env source.Env) (now.Source, error) { return &Demo{env: env, kick: make(chan struct{}, 1)}, nil }})
+}
+
+//go:embed covers/*.jpg
+var covers embed.FS
+
+func cover(id string) string {
+	b, _ := covers.ReadFile("covers/" + id + ".jpg")
+	return "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(b)
+}
+
+func init() {
+	for i := range Songs {
+		Songs[i].Art = cover(Songs[i].ID)
+	}
 }
 
 var Songs = []now.Track{

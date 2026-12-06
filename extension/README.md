@@ -1,8 +1,7 @@
 # YouTube now playing
 
 A Chrome extension that reports what plays on YouTube and YouTube Music to a report hook source's address, so
-lirik shows the song with its synced lyrics, and shows on the YouTube page what lirik shows for it. It is a reporter like any other: lirik's code knows
-nothing about YouTube, the extension speaks the report hook's format ([docs/API.md](../docs/API.md#report-hook)).
+lirik shows the song with its synced lyrics, and shows on the YouTube page what lirik shows for it. It is a reporter like any other: it speaks the report hook's format ([docs/API.md](../docs/API.md#report-hook)).
 
 ## Install
 

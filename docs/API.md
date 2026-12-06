@@ -1,0 +1,136 @@
+# lirik API
+
+Everything lirik's own screens do goes through this API. JSON in and out; errors are `{"error": "..."}` with a fitting status.
+
+**Auth.** Send a token as `Authorization: Bearer TOKEN` (make one with `lirik token NAME`, or under Settings). The web app signs in
+with the same token and keeps it in a cookie. Requests from a network given with `--trust` need none. The public page and the
+report hooks have their own credentials, below.
+
+## Now playing
+
+`GET /api/v1/player` is every session, the playing ones first, then the paused ones of the last hour, most recent first:
+
+```json
+{
+  "now": "2026-05-01T20:15:03.120Z",
+  "sessions": [{
+    "key": "3:desk", "sourceId": 3, "source": "spotify", "id": "desk",
+    "player": "Spotify", "device": "Kitchen", "deviceKind": "speaker",
+    "track": {"id": "t1", "title": "Paper Lanterns", "artists": ["The Night Shift"], "album": "Low Tide",
+              "durationMs": 48000, "link": "https://open.spotify.com/track/t1"},
+    "playing": true, "positionMs": 12000, "at": "2026-05-01T20:15:02.900Z",
+    "volume": 60, "shuffle": false, "repeat": "all",
+    "from": {"kind": "album", "name": "Low Tide"},
+    "can": ["play", "pause", "next", "previous", "seek", "volume", "shuffle", "repeat"],
+    "art": "/api/v1/player/art/9f2c...", "artColor": "#6d3fc9",
+    "lyrics": {"synced": true, "lines": [{"at": 2000, "text": "Paper lanterns on the water"}],
+               "source": "LRCLIB", "origin": "lookup", "url": "https://lrclib.net/api/get/123",
+               "record": "#123 · The Night Shift, Paper Lanterns, 0:48", "match": "exact title and artist, the recording's length"},
+    "lyricsState": "found",
+    "lyricsFlag": null
+  }]
+}
+```
+
+- `positionMs` is where the track was at `at`. While `playing`, a client adds the time since `at` (on the server's clock: `now`
+  says what it is) to follow the song between reports.
+- `deviceKind` is computer, phone, speaker, tv, car or other. `track.kind` is track (the default), episode, ad or talk.
+- `lyrics.origin` is `manual` (given through this API), `player` (the source's own) or `lookup`. `lyricsState` is `found`,
+  `none` or `looking`. An instrumental has `instrumental: true` and no lines.
+- `lyricsFlag` is the song's open entry on the lyrics list.
+
+`GET /api/v1/player/live` streams the same view as server-sent events: now, then whole every time it changes, with a comment every
+25 s.
+
+`POST /api/v1/player/control` `{"session": "3:desk", "op": "seek", "positionMs": 61000}` runs one command: `play`, `pause`,
+`next`, `previous`, `seek` (`positionMs`), `volume` (`volume`, 0 to 100), `shuffle` (`shuffle`), `repeat` (`repeat`: off, all,
+one). Only what the session's `can` lists.
+
+`POST /api/v1/player/refresh` asks every source for its state now.
+
+`GET /api/v1/player/art/{id}` is a session's cover, from lirik's own origin; `?size=N` scales it to fit N by N as a JPEG.
+
+## Lyrics
+
+`GET /api/v1/lyrics?title=&artist=&durationMs=&audioMs=` is what lirik shows for any song, with `state`; `looking` means ask again
+in a moment.
+
+`PUT /api/v1/lyrics` gives a song lyrics. They win over the player's and any lookup, never expire, show wherever the same
+recording plays (same title and first artist, length within 2 s), and close the song's entries on the list.
+
+```json
+{"title": "Paper Lanterns", "artist": "The Night Shift", "durationMs": 48000,
+ "text": "[00:02.00]Paper lanterns on the water\n[00:07.00]Drifting where the river bends",
+ "source": "LRCLIB", "url": "https://lrclib.net/api/get/123", "note": "words from LRCLIB #123, timed to this recording"}
+```
+
+Name the song by `title`, `artist`, `durationMs` (and `audioMs` for a video of it), or by `session` (a key from the player,
+with `title` as a check: it is refused when that session has moved on to another song). `text` is LRC (`[mm:ss.xx]`) or plain
+lines. `source`, `url` and `note` show in the lyrics' credit, the public page's too. `DELETE /api/v1/lyrics` with the same song
+drops lyrics given before.
+
+### The lyrics list
+
+`GET /api/v1/lyrics/list` (`?all=true` for closed ones too) is `{"flags": [...]}`, newest first: `id`, the song as the player
+reported it (`title`, `artist`, `album`, `durationMs`, `audioMs`, `link`, `player`), `problem` (missing, words, timing, other),
+`note`, `atMs` (where in the track), `shown` (the lyrics shown then, without lines), `by` (`lirik` for a song that played a
+minute with none) and `at`, then `resolvedAt`, `resolvedBy` and `resolution` once closed.
+
+`POST /api/v1/lyrics/list` puts a song on it: the song as above (or `session`), `problem`, `note`, `atMs`. A song already on it
+has its entry changed. `DELETE /api/v1/lyrics/list` with the song closes its entries. `POST /api/v1/lyrics/list/{id}/resolve`
+`{"resolution": "instrumental"}` closes one when there is nothing to give.
+
+## History
+
+`GET /api/v1/history?since=&until=` is every play started in the span (RFC 3339 times or dates; the last week by default),
+oldest first: the source, player, device, the track, what it played from, `startedAt`, `endedAt`, `listenedMs` (time really
+playing), `startPositionMs`, `maxPositionMs`, `pauses` and `seeks`.
+
+`GET /api/v1/history/top?since=&until=&limit=` is `{"songs": [...], "artists": [...]}`, by time listened.
+
+## Sources
+
+`GET /api/v1/kinds` lists what lirik can read, with each one's setup form. `GET /api/v1/sources` lists the connected ones with
+`state` (connected, waiting, failed, off) and `detail`; a source waiting on you has `setup`.
+
+`POST /api/v1/sources` `{"kind": "spotify", "label": "Spotify"}` connects one. `POST /api/v1/sources/{id}/setup` answers its
+form. `PATCH /api/v1/sources/{id}` `{"label": "...", "enabled": false}`, `DELETE /api/v1/sources/{id}`.
+
+`GET /api/v1/sources/{id}/hook` is a report hook's `path` and `secret`.
+
+## Report hook
+
+Any player of your own reports to a **Report hook** source. Post to its path with its secret as `Authorization: Bearer SECRET`
+(or `X-Lirik-Key`, or `?key=`); any origin may post, so a web page or a browser extension can.
+
+```json
+{"reporter": "laptop", "ttlS": 90, "waitS": 25,
+ "sessions": [{"id": "tab-1", "player": "My radio", "device": "Laptop", "deviceKind": "computer",
+   "playing": true, "positionMs": 61000, "at": "2026-05-01T20:15:02Z",
+   "track": {"title": "Paper Lanterns", "artists": ["The Night Shift"], "durationMs": 48000, "art": "https://..."},
+   "lyrics": {"synced": true, "lines": [{"at": 2000, "text": "..."}]},
+   "can": ["play", "pause", "seek"]}]}
+```
+
+- Each post replaces what the same `reporter` said. A session not reported again within its ttl (90 s by default, at most 6 h)
+  is gone, since a closed tab never says goodbye. An empty list says nothing plays.
+- `track.art` is a public address or a `data:` address. `app` names an Android app: a YouTube app's video is identified as the
+  song it is.
+- **Commands.** A reporter with an address of its own names it as `control`, and gets `POST {"session", "op", ...}` there with
+  the same secret. One nothing can reach sets `waitS`: the answer comes when lirik has a command for it or the wait is over, as
+  `{"commands": [...], "sessions": [...]}`, where `sessions` is each of its sessions as lirik shows it (`lyrics`, `lyricsState`,
+  `artColor`, `lyricsFlag`). It is answered early when that changes, so a player shows lyrics set elsewhere within a moment.
+- `flagLyrics: {"session", "problem", "note", "atMs"}` puts one of its sessions on the lyrics list; `{"session", "clear": true}`
+  takes it off.
+
+## The public page
+
+`/nowplaying` is the page; it reads `GET /nowplaying/state` and `GET /nowplaying/live` (`?k=&c=`, the keys unlocking gave).
+`POST /nowplaying/unlock` `{"passcode"}` gives `{"key", "control"}`; `POST /nowplaying/control` and `/nowplaying/flag` take
+`control`. The owner turns it on with `PUT /api/v1/share` `{"passcode": "...", "controlPasscode": "..."}` (`""` for none) and
+off with `DELETE /api/v1/share`.
+
+## MCP
+
+`/mcp` is a streamable HTTP MCP server, with a token like the rest. Tools: `now_playing`, `lyrics_list`, `get_lyrics`,
+`set_lyrics`, `flag_lyrics`, `resolve_lyrics`, `history`.
