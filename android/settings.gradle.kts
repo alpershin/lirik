@@ -12,5 +12,5 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "lirik"
-includeBuild(providers.gradleProperty("nowstage.dir").getOrElse("${System.getProperty("user.home")}/proj/nowstage"))
+includeBuild("nowstage")
 include(":app")

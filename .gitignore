@@ -10,3 +10,7 @@ android/app/build/
 android/.kotlin/
 android/dist/
 android/local.properties
+android/nowstage/.gradle/
+android/nowstage/.kotlin/
+android/nowstage/stage/build/
+android/nowstage/build/
