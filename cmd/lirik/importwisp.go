@@ -81,7 +81,7 @@ func importWisp(ctx context.Context, st *store.Store, dir string) error {
 	if srcs, err := st.Sources(ctx); err != nil || len(srcs) > 0 {
 		return errors.Join(err, errors.New("lirik already has sources: import into an empty one"))
 	}
-	rows, err := w.db.Query(`SELECT id, channel, label FROM accounts WHERE channel IN ('spotify', 'youtubetv', 'player') AND enabled = 1 ORDER BY id`)
+	rows, err := w.db.Query(`SELECT id, channel, label FROM accounts WHERE channel IN ('spotify', 'youtubetv', 'player') ORDER BY id`)
 	if err != nil {
 		return err
 	}

@@ -3,7 +3,7 @@
 // does ("Link with TV code", the Lounge API), so it learns the video and
 // the exact position from YouTube itself, whatever device the TV app runs
 // on. Only songs are shown: each video is identified through
-// internal/youtube, and one that is not a song is left out.
+// package song, and one that is not a song is left out.
 package youtubetv
 
 import (
@@ -32,7 +32,7 @@ func init() {
 }
 
 const (
-	loungeBase = "https://www.song.com/api/lounge"
+	loungeBase = "https://www.youtube.com/api/lounge"
 	kvScreen   = "screen"
 	deaf       = 2 * time.Minute
 	offlineFor = 30 * time.Second
@@ -416,7 +416,7 @@ func session(c playing, k known, device string) (now.Session, bool) {
 	}
 	t := now.Track{
 		ID: c.video, Title: k.song.Title, Artists: k.song.Artists, Album: k.song.Album, DurationMs: dur, AudioMs: k.song.AudioMs,
-		Art: k.song.Art, Link: "https://www.song.com/watch?v=" + c.video,
+		Art: k.song.Art, Link: "https://www.youtube.com/watch?v=" + c.video,
 	}
 	if t.Art == "" {
 		t.Art = "https://i.ytimg.com/vi/" + c.video + "/hqdefault.jpg"
