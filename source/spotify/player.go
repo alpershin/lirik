@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/zcag/wisp/internal/connector"
-	"github.com/zcag/wisp/internal/core"
+	"github.com/zcag/lirik/now"
+	"github.com/zcag/lirik/source"
 )
 
 const (
@@ -89,12 +89,12 @@ var repeats = map[string]string{"off": "off", "context": "all", "track": "one"}
 
 // session is the player as the core shows it; from names what it plays
 // from, looked up once per playlist.
-func session(p player, at time.Time, control bool, from func(kind, uri string) string) (connector.MediaSession, bool) {
+func session(p player, at time.Time, control bool, from func(kind, uri string) string) (now.Session, bool) {
 	if p.Item == nil && p.Type != "ad" {
-		return connector.MediaSession{}, false
+		return now.Session{}, false
 	}
-	s := connector.MediaSession{ID: p.Device.ID, Player: "Spotify", Device: p.Device.Name, DeviceKind: deviceKinds[strings.ToLower(p.Device.Type)],
-		Playing: p.IsPlaying, PositionMs: p.Progress, At: at, Repeat: repeats[p.Repeat], Can: []connector.MediaOp{}}
+	s := now.Session{ID: p.Device.ID, Player: "Spotify", Device: p.Device.Name, DeviceKind: deviceKinds[strings.ToLower(p.Device.Type)],
+		Playing: p.IsPlaying, PositionMs: p.Progress, At: at, Repeat: repeats[p.Repeat], Can: []now.Op{}}
 	if s.ID == "" {
 		s.ID = "active"
 	}
@@ -107,7 +107,7 @@ func session(p player, at time.Time, control bool, from func(kind, uri string) s
 		s.Volume = p.Device.Volume
 	}
 	if it := p.Item; it != nil {
-		s.Track = core.Track{ID: it.ID, Title: it.Name, DurationMs: it.DurationMs, Link: it.URLs.Spotify, ISRC: it.ExternalIDs.ISRC, Kind: "track"}
+		s.Track = now.Track{ID: it.ID, Title: it.Name, DurationMs: it.DurationMs, Link: it.URLs.Spotify, ISRC: it.ExternalIDs.ISRC, Kind: "track"}
 		for _, a := range it.Artists {
 			s.Track.Artists = append(s.Track.Artists, a.Name)
 		}
@@ -125,10 +125,10 @@ func session(p player, at time.Time, control bool, from func(kind, uri string) s
 		}
 	}
 	if p.Type == "ad" {
-		s.Track = core.Track{Kind: "ad", Title: "Advertisement"}
+		s.Track = now.Track{Kind: "ad", Title: "Advertisement"}
 	}
 	if c := p.Context; c != nil && c.Type != "" {
-		s.From = &connector.MediaFrom{Kind: c.Type, Link: c.URLs.Spotify}
+		s.From = &now.From{Kind: c.Type, Link: c.URLs.Spotify}
 		switch c.Type {
 		case "album":
 			s.From.Name = s.Track.Album
@@ -154,7 +154,7 @@ func session(p player, at time.Time, control bool, from func(kind, uri string) s
 		return s, true
 	}
 	no := p.Actions.Disallows
-	add := func(op connector.MediaOp, disallowed ...string) {
+	add := func(op now.Op, disallowed ...string) {
 		for _, d := range disallowed {
 			if no[d] {
 				return
@@ -162,17 +162,17 @@ func session(p player, at time.Time, control bool, from func(kind, uri string) s
 		}
 		s.Can = append(s.Can, op)
 	}
-	add(connector.MediaPlay, "resuming")
-	add(connector.MediaPause, "pausing")
-	add(connector.MediaNext, "skipping_next")
-	add(connector.MediaPrevious, "skipping_prev")
+	add(now.Play, "resuming")
+	add(now.Pause, "pausing")
+	add(now.Next, "skipping_next")
+	add(now.Previous, "skipping_prev")
 	if p.Type != "ad" {
-		add(connector.MediaSeek, "seeking")
+		add(now.Seek, "seeking")
 	}
-	add(connector.MediaShuffle, "toggling_shuffle")
-	add(connector.MediaRepeat, "toggling_repeat_context", "toggling_repeat_track")
+	add(now.Shuffle, "toggling_shuffle")
+	add(now.Repeat, "toggling_repeat_context", "toggling_repeat_track")
 	if s.Volume != nil {
-		s.Can = append(s.Can, connector.MediaVolume)
+		s.Can = append(s.Can, now.Volume)
 	}
 	return s, true
 }
@@ -251,16 +251,16 @@ func (sp *Spotify) can(scope string) bool {
 
 // readPlayer asks for the player and reports it; At is the middle of the
 // request, the best guess of when Spotify read the position.
-func (sp *Spotify) readPlayer(ctx context.Context) (connector.MediaSession, bool, error) {
+func (sp *Spotify) readPlayer(ctx context.Context) (now.Session, bool, error) {
 	var p player
 	start := time.Now()
 	status, err := sp.call(ctx, http.MethodGet, "/v1/me/player?additional_types=episode", &p)
 	if err != nil {
-		return connector.MediaSession{}, false, err
+		return now.Session{}, false, err
 	}
 	at := start.Add(time.Since(start) / 2)
 	if status == http.StatusNoContent {
-		return connector.MediaSession{}, false, nil
+		return now.Session{}, false, nil
 	}
 	s, ok := session(p, at, sp.can(scopeControl), func(kind, uri string) string { return sp.contextName(ctx, kind, uri) })
 	return s, ok, nil
@@ -300,14 +300,14 @@ func (sp *Spotify) contextName(ctx context.Context, kind, uri string) string {
 // every 30 while nothing plays, at once when asked.
 func (sp *Spotify) playerLoop(ctx context.Context) {
 	if !sp.can(scopeRead) {
-		sp.env.Log.Info("now playing is off: the sign-in lacks " + scopeRead)
+		sp.env.Status(source.Failed, "The sign-in lacks "+scopeRead+": sign in again")
 		return
 	}
 	fails := 0
 	for {
 		s, ok, err := sp.readPlayer(ctx)
 		if ctx.Err() != nil {
-			sp.env.Sink.Ephemeral(connector.NowPlaying{})
+			sp.env.Report(nil)
 			return
 		}
 		wait := idleEvery
@@ -318,7 +318,7 @@ func (sp *Spotify) playerLoop(ctx context.Context) {
 			wait = rl.wait
 			sp.env.Log.Warn("player rate limited", "wait", wait)
 		case errors.As(err, &ae) && ae.status == http.StatusForbidden:
-			sp.env.Log.Warn("now playing is off: Spotify refused the player", "reason", ae.reason)
+			sp.env.Status(source.Failed, "Spotify refused to show what plays: "+ae.reason)
 			return
 		case err != nil:
 			fails++
@@ -328,9 +328,9 @@ func (sp *Spotify) playerLoop(ctx context.Context) {
 			}
 		default:
 			fails = 0
-			np := connector.NowPlaying{}
+			var np []now.Session
 			if ok {
-				np.Sessions = []connector.MediaSession{s}
+				np = []now.Session{s}
 				wait = pausedEvery
 				if s.Playing {
 					wait = playingEvery
@@ -339,11 +339,12 @@ func (sp *Spotify) playerLoop(ctx context.Context) {
 					}
 				}
 			}
-			sp.env.Sink.Ephemeral(np)
+			sp.env.Report(np)
+			sp.env.Status(source.Connected, "")
 		}
 		select {
 		case <-ctx.Done():
-			sp.env.Sink.Ephemeral(connector.NowPlaying{})
+			sp.env.Report(nil)
 			return
 		case <-sp.refresh:
 		case <-time.After(wait):
@@ -351,7 +352,7 @@ func (sp *Spotify) playerLoop(ctx context.Context) {
 	}
 }
 
-func (sp *Spotify) RefreshPlayer(ctx context.Context) error {
+func (sp *Spotify) Refresh(ctx context.Context) error {
 	select {
 	case sp.refresh <- struct{}{}:
 	default:
@@ -359,7 +360,7 @@ func (sp *Spotify) RefreshPlayer(ctx context.Context) error {
 	return nil
 }
 
-func (sp *Spotify) Control(ctx context.Context, device string, c connector.MediaCommand) error {
+func (sp *Spotify) Control(ctx context.Context, device string, c now.Command) error {
 	if !sp.can(scopeControl) {
 		return errors.New("spotify: the sign-in lacks " + scopeControl + "; set Spotify up again with it")
 	}
@@ -369,24 +370,24 @@ func (sp *Spotify) Control(ctx context.Context, device string, c connector.Media
 	}
 	method, path := http.MethodPut, ""
 	switch c.Op {
-	case connector.MediaPlay:
+	case now.Play:
 		path = "play"
-	case connector.MediaPause:
+	case now.Pause:
 		path = "pause"
-	case connector.MediaNext:
+	case now.Next:
 		method, path = http.MethodPost, "next"
-	case connector.MediaPrevious:
+	case now.Previous:
 		method, path = http.MethodPost, "previous"
-	case connector.MediaSeek:
+	case now.Seek:
 		path = "seek"
 		q.Set("position_ms", strconv.FormatInt(max(c.PositionMs, 0), 10))
-	case connector.MediaVolume:
+	case now.Volume:
 		path = "volume"
 		q.Set("volume_percent", strconv.Itoa(min(max(c.Volume, 0), 100)))
-	case connector.MediaShuffle:
+	case now.Shuffle:
 		path = "shuffle"
 		q.Set("state", strconv.FormatBool(c.Shuffle))
-	case connector.MediaRepeat:
+	case now.Repeat:
 		state := map[string]string{"off": "off", "all": "context", "one": "track"}[c.Repeat]
 		if state == "" {
 			return fmt.Errorf("spotify: repeat %q", c.Repeat)
