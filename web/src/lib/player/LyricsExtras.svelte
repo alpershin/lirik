@@ -12,7 +12,7 @@
 
   const READINGS: { id: Reading; label: string }[] = [
     { id: 'off', label: 'Off' },
-    { id: 'respell', label: 'Say it' },
+    { id: 'respell', label: 'Simple' },
     { id: 'ipa', label: 'IPA' },
   ]
 
@@ -39,18 +39,18 @@
 </script>
 
 <div class="extras" bind:this={box}>
-  <button class="ctl" class:on aria-expanded={open} aria-label="Translation and reading" title="Translation and reading" onclick={() => (open = !open)}>
+  <button class="ctl" class:on aria-expanded={open} aria-label="Translation and pronunciation" title="Translation and pronunciation" onclick={() => (open = !open)}>
     <Icon name="translate" size={18} />
   </button>
   {#if open}
-    <div class="card" role="dialog" aria-label="Translation and reading">
+    <div class="card" role="dialog" aria-label="Translation and pronunciation">
       <div class="row">
         <span>Translation</span>
         <button role="switch" class="chip" aria-checked={extras.translation} onclick={() => setExtras('translation', !extras.translation)}>{extras.translation ? 'On' : 'Off'}</button>
       </div>
       <div class="row">
-        <span>Reading</span>
-        <div class="chips" role="radiogroup" aria-label="Reading">
+        <span>Pronunciation</span>
+        <div class="chips" role="radiogroup" aria-label="Pronunciation">
           {#each READINGS as r (r.id)}
             <button role="radio" class="chip" aria-checked={extras.reading === r.id} onclick={() => setExtras('reading', r.id)}>{r.label}</button>
           {/each}

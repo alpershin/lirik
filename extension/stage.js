@@ -14,7 +14,7 @@
   const flagIcon = icon('<path d="M5 21V4h11l-2 4 2 4H5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>')
   const PROBLEMS = { missing: 'Missing', words: 'Wrong words', timing: 'Out of sync', other: 'Something else' }
   const translateIcon = icon('<path d="M4 5h9M8.5 3v2M6 5c.6 3.2 2.8 5.8 6 7.5M11 5c-.6 3.4-3.2 6.4-7 8M12.5 21l4-10 4 10M14 17.5h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>')
-  const READINGS = { off: 'Off', respell: 'Say it', ipa: 'IPA' }
+  const READINGS = { off: 'Off', respell: 'Simple', ipa: 'IPA' }
   const captionIcon = icon('<rect x="3" y="5" width="18" height="14" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M7 13h4M13 13h4M7 16h7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>')
 
   let view = null
@@ -78,7 +78,7 @@
     <footer>
       <button class="credit" type="button"></button>
       <div class="tools">
-        <button type="button" class="icon extras-toggle" title="Translation and reading">${translateIcon}</button>
+        <button type="button" class="icon extras-toggle" title="Translation and pronunciation">${translateIcon}</button>
         <button type="button" class="icon flag-toggle" title="Lyrics missing or wrong? Flag them in lirik">${flagIcon}</button>
         <button type="button" class="icon overlay-toggle" title="Lyrics on the video (Shift L)">${captionIcon}</button>
         <button type="button" class="icon fold" title="Fold">${chevron}</button>
@@ -87,7 +87,7 @@
     <div class="about" hidden></div>
     <div class="extrasbox" hidden>
       <div class="xrow"><span>Translation</span><button type="button" class="chip" data-x="translation"></button></div>
-      <div class="xrow"><span>Reading</span><div class="chips">${Object.entries(READINGS).map(([k, label]) => `<button type="button" class="chip" data-reading="${k}">${label}</button>`).join('')}</div></div>
+      <div class="xrow"><span>Pronunciation</span><div class="chips">${Object.entries(READINGS).map(([k, label]) => `<button type="button" class="chip" data-reading="${k}">${label}</button>`).join('')}</div></div>
       <div class="xrow"><span>Notes</span><button type="button" class="chip" data-x="notes"></button></div>
       <div class="xsong"></div>
     </div>
