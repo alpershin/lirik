@@ -104,7 +104,7 @@ const system = `You enrich a song's lyrics for a listener. You get the song's ti
    "lang": "<ISO 639-1 of this line>",
    "translation": "<the line in lang, natural and true to the song; null when the line is already in lang>",
    "ipa": "<the line as sung, broad IPA without slashes; null when the line is already in lang>",
-   "respell": "<how to say it, respelled for an English reader: hyphens between syllables, stressed syllable in CAPITALS; for a non-Latin script, its standard romanization instead; null when the line is already in lang>",
+   "respell": "<how to say it, respelled for an English reader: English letters only (no ü, ö or accents: French u is ew), hyphens between syllables, stressed syllable in CAPITALS; for a non-Latin script, its standard romanization instead; null when the line is already in lang>",
    "note": "<only where needed: an idiom, slang, a name, a reference or wordplay the translation loses, one short sentence in lang; else null>",
    "section": "<verse, pre-chorus, chorus, bridge, intro, outro, refrain or hook>"}]}
 
@@ -155,23 +155,29 @@ var (
 )
 
 // Make asks the model for the extras of a song's distinct lines; an answer
-// that does not keep to one entry per line is asked for once more.
+// that does not keep to one entry per line is asked for once more, one
+// that leaves every line empty once more without the song's title.
 func (m *Maker) Make(ctx context.Context, title, artist string, lines []string) (*Made, error) {
 	q := ask{Title: title, Artist: artist, Lang: m.Lang}
 	for i, t := range lines {
 		q.Lines = append(q.Lines, askLine{i, t})
 	}
-	var err error
-	for range 2 {
-		var made *Made
-		if made, err = m.try(ctx, q, lines); err == nil {
-			return made, nil
+	made, err := m.try(ctx, q, lines)
+	if errors.Is(err, ErrEmpty) {
+		bare := q
+		bare.Title, bare.Artist = "", ""
+		var lined *Made
+		if lined, err = m.try(ctx, bare, lines); err == nil {
+			lined.Song = made.Song
+			return lined, nil
 		}
-		if ctx.Err() != nil {
-			break
-		}
+	} else if err != nil && ctx.Err() == nil {
+		made, err = m.try(ctx, q, lines)
 	}
-	return nil, err
+	if err != nil {
+		return nil, err
+	}
+	return made, nil
 }
 
 func (m *Maker) try(ctx context.Context, q ask, lines []string) (*Made, error) {
@@ -202,20 +208,22 @@ func (m *Maker) try(ctx context.Context, q ask, lines []string) (*Made, error) {
 		}
 		made.Lines[lines[k]] = x
 	}
-	if empty(made, m.Lang) {
-		return nil, ErrEmpty
-	}
 	s := a.Song
 	made.Song = now.Extras{Lang: m.Lang, Language: s.Language, Languages: s.Languages, Title: str(s.Title), About: s.About,
 		Background: str(s.Background), Themes: s.Themes, Mood: s.Mood, Explicit: s.Explicit, Original: s.Original, By: m.Model}
 	if made.Song.Original != nil && strings.TrimSpace(made.Song.Original.Title) == "" {
 		made.Song.Original = nil
 	}
+	if empty(made, m.Lang) {
+		return made, ErrEmpty
+	}
 	return made, nil
 }
 
 // empty says whether lines in another language came back with nothing
-// at all on them, which a model now and then answers for a long song.
+// at all on them. A model that knows the song by its title now and then
+// answers so for its lines, while it answers them given the lines alone;
+// so the lines are asked for again without the title.
 func empty(made *Made, lang string) bool {
 	foreign := false
 	for _, x := range made.Lines {

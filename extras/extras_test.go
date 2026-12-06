@@ -77,10 +77,10 @@ func TestKeyAndApply(t *testing.T) {
 }
 
 func TestAnEmptyAnswerIsAskedAgain(t *testing.T) {
-	empty := `{"song": {"language": "fr"}, "lines": [{"i": 0, "lang": "fr", "section": "verse"}, {"i": 1, "lang": "fr", "section": "verse"}]}`
+	empty := `{"song": {"language": "fr", "about": "Known by its title."}, "lines": [{"i": 0, "lang": "fr", "section": "verse"}, {"i": 1, "lang": "fr", "section": "verse"}]}`
 	m, calls := model(t, empty, reply(2))
 	made, err := m.Make(context.Background(), "t", "a", []string{"a", "b"})
-	if err != nil || *calls != 2 || made.Lines["a"].Translation == "" {
+	if err != nil || *calls != 2 || made.Lines["a"].Translation == "" || made.Song.About != "Known by its title." {
 		t.Fatalf("%v after %d calls: %+v", err, *calls, made)
 	}
 	m, _ = model(t, empty)
