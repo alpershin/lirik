@@ -1,0 +1,141 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/netip"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/zcag/lirik/hub"
+	"github.com/zcag/lirik/server"
+	_ "github.com/zcag/lirik/source/demo"
+	_ "github.com/zcag/lirik/source/hook"
+	_ "github.com/zcag/lirik/source/spotify"
+	_ "github.com/zcag/lirik/source/youtubetv"
+	"github.com/zcag/lirik/store"
+	"github.com/zcag/lirik/web"
+)
+
+const usage = `lirik: what plays on every player you have, with its lyrics in time.
+
+  lirik serve            run the server (web app, API, public page)
+  lirik token NAME       make an API token called NAME and print it
+  lirik backup FILE      write a consistent copy of the database to FILE
+
+Settings come from flags or the environment:
+  --addr / LIRIK_ADDR              where to listen (default :8740)
+  --data / LIRIK_DATA              data folder (default ~/.local/share/lirik)
+  --public-url / LIRIK_PUBLIC_URL  lirik's address as others reach it, for sign-in callbacks
+  --trust / LIRIK_TRUST            networks treated as the owner without a token, comma separated CIDRs
+  --proxies / LIRIK_PROXIES        reverse proxies whose X-Forwarded-For is believed, comma separated CIDRs
+`
+
+func main() {
+	if len(os.Args) < 2 {
+		fmt.Print(usage)
+		os.Exit(2)
+	}
+	cmd, args := os.Args[1], os.Args[2:]
+	fs := flag.NewFlagSet(cmd, flag.ExitOnError)
+	home, _ := os.UserHomeDir()
+	addr := fs.String("addr", env("LIRIK_ADDR", ":8740"), "")
+	data := fs.String("data", env("LIRIK_DATA", filepath.Join(home, ".local/share/lirik")), "")
+	public := fs.String("public-url", env("LIRIK_PUBLIC_URL", ""), "")
+	trust := fs.String("trust", env("LIRIK_TRUST", ""), "")
+	proxies := fs.String("proxies", env("LIRIK_PROXIES", ""), "")
+	fs.Usage = func() { fmt.Print(usage) }
+	fs.Parse(args)
+	if err := os.MkdirAll(*data, 0o700); err != nil {
+		fail(err)
+	}
+	st, err := store.Open(filepath.Join(*data, "lirik.db"), filepath.Join(*data, "secret.key"))
+	if err != nil {
+		fail(err)
+	}
+	defer st.Close()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	switch cmd {
+	case "serve":
+		err = serve(ctx, st, *addr, *public, prefixes(*trust), prefixes(*proxies))
+	case "token":
+		if fs.NArg() != 1 {
+			fail(errors.New("lirik token NAME"))
+		}
+		var tok string
+		if tok, err = st.NewToken(ctx, fs.Arg(0)); err == nil {
+			fmt.Println(tok)
+		}
+	case "backup":
+		if fs.NArg() != 1 {
+			fail(errors.New("lirik backup FILE"))
+		}
+		err = st.Backup(ctx, fs.Arg(0))
+	default:
+		fmt.Print(usage)
+		os.Exit(2)
+	}
+	if err != nil {
+		fail(err)
+	}
+}
+
+func serve(ctx context.Context, st *store.Store, addr, public string, trust, proxies []netip.Prefix) error {
+	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	if toks, err := st.Tokens(ctx); err == nil && len(toks) == 0 && len(trust) == 0 {
+		log.Info("no tokens yet: make one with `lirik token NAME` and sign in to the web app with it")
+	}
+	h := &hub.Hub{Store: st, Log: log, PublicURL: public}
+	if err := h.Start(ctx); err != nil {
+		return err
+	}
+	srv := &server.Server{Hub: h, Log: log, Trusted: trust, Proxies: proxies, Web: web.Dist()}
+	hs := &http.Server{Addr: addr, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second}
+	go func() {
+		<-ctx.Done()
+		sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		hs.Shutdown(sctx)
+	}()
+	log.Info("listening", "addr", addr)
+	if err := hs.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
+}
+
+func env(k, def string) string {
+	if v := os.Getenv(k); v != "" {
+		return v
+	}
+	return def
+}
+
+func prefixes(list string) []netip.Prefix {
+	var out []netip.Prefix
+	for _, p := range strings.Split(list, ",") {
+		if p = strings.TrimSpace(p); p == "" {
+			continue
+		}
+		pf, err := netip.ParsePrefix(p)
+		if err != nil {
+			fail(fmt.Errorf("%s is not a CIDR: %w", p, err))
+		}
+		out = append(out, pf)
+	}
+	return out
+}
+
+func fail(err error) {
+	fmt.Fprintln(os.Stderr, "lirik:", err)
+	os.Exit(1)
+}

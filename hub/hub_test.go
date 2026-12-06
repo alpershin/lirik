@@ -73,7 +73,9 @@ func TestOwnLyricsWinAndCloseTheList(t *testing.T) {
 	if _, err := h.SetLyrics(ctx, Given{Song: Song{Session: p.Key, Title: p.Track.Title}, Text: "[00:01.00]Mine"}, "me"); err != nil {
 		t.Fatal(err)
 	}
-	v := wait(t, h, func(v View) bool { return len(v.Sessions) == 1 && v.Sessions[0].Lyrics != nil && v.Sessions[0].Lyrics.Origin == "manual" })
+	v := wait(t, h, func(v View) bool {
+		return len(v.Sessions) == 1 && v.Sessions[0].Lyrics != nil && v.Sessions[0].Lyrics.Origin == "manual"
+	})
 	if v.Sessions[0].LyricsFlag != nil {
 		t.Fatal("flag still open")
 	}
