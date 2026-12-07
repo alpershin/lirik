@@ -116,6 +116,7 @@ func (h *Hub) makeExtras(l *now.Lyrics, t now.Track) {
 		return
 	}
 	h.ext.making[k] = true
+	go h.changed()
 	title, artist, lines := t.Title, strings.Join(t.Artists, ", "), extras.Distinct(l.Lines)
 	go func() {
 		m, err := h.made(k, title, artist, lines)
