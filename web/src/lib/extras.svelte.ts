@@ -30,16 +30,25 @@ export function readingOf(l: LyricLine): string | undefined {
   return extras.reading === 'ipa' ? l.ipa : extras.reading === 'respell' ? l.respell : undefined
 }
 
-// askExtras asks lirik once per song to make the extras of what s shows
-// while any is on and they are not there yet; lirik makes each set of
-// words once and keeps it.
-const asked = new Set<string>()
+// askExtras asks lirik to make the extras of what s shows while any is on
+// and they are not there, and again every AGAIN while they still are not:
+// a restart loses the ones being made, and a request can fail. lirik makes
+// each set of words once and keeps it.
+const AGAIN = 20_000
+const asked = new Map<string, number>()
+export const asking = $state({ tick: 0, error: '' })
 export function askExtras(s: Playing | undefined, make: MakeExtras | undefined) {
+  void asking.tick
   const l = s?.lyrics
   if (!s || !make || !extrasWanted() || !l?.lines.length || l.instrumental) return
   if (l.extras && l.extras.state !== 'failed') return
-  const k = `${s.key}|${s.track.title}|${l.lines.length}|${l.extras?.state ?? ''}`
-  if (asked.has(k)) return
-  asked.add(k)
-  make(s.key).catch(() => asked.delete(k))
+  const k = `${s.key}|${s.track.title}|${l.lines.length}`
+  const now = Date.now()
+  if (now - (asked.get(k) ?? 0) < AGAIN) return
+  asked.set(k, now)
+  setTimeout(() => asking.tick++, AGAIN)
+  make(s.key).then(
+    () => (asking.error = ''),
+    (e: unknown) => (asking.error = e instanceof Error ? e.message : String(e)),
+  )
 }

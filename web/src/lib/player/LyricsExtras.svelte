@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Playing } from '../api'
   import Icon from '../common/Icon.svelte'
-  import { extras, extrasWanted, setExtras, type Reading } from '../extras.svelte'
+  import { asking, extras, extrasWanted, setExtras, type Reading } from '../extras.svelte'
 
   let { s }: { s: Playing } = $props()
 
@@ -81,6 +81,10 @@
         </div>
       {:else if !on}
         <p class="meta">Turn one on and lirik makes it for this song, once.</p>
+      {:else if asking.error}
+        <p class="meta">Couldn't ask lirik for them: {asking.error}</p>
+      {:else if s.lyrics?.lines.length && !s.lyrics.instrumental}
+        <p class="meta">Asking lirik for them…</p>
       {/if}
     </div>
   {/if}
