@@ -46,6 +46,40 @@ func (s *Server) routes() {
 		}
 		return nil, s.Hub.Control(r.Context(), req.Session, req.Command)
 	})
+	s.owner("GET /api/v1/player/search", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		tracks, err := s.Hub.Search(r.Context(), r.URL.Query().Get("q"), int(queryInt(r, "limit")))
+		return map[string]any{"tracks": tracks}, err
+	})
+	s.owner("GET /api/v1/player/queue", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		tracks, err := s.Hub.Queue(r.Context())
+		return map[string]any{"tracks": tracks}, err
+	})
+	s.owner("POST /api/v1/player/queue", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		var req struct {
+			URI string `json:"uri"`
+		}
+		if err := decode(r, &req); err != nil {
+			return nil, err
+		}
+		return nil, s.Hub.Enqueue(r.Context(), req.URI)
+	})
+	s.owner("GET /api/v1/player/web-token", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		tok, exp, err := s.Hub.WebToken(r.Context())
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"token": tok, "expires": exp}, nil
+	})
+	s.owner("POST /api/v1/player/transfer", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		var req struct {
+			DeviceID string `json:"deviceId"`
+			Play     bool   `json:"play"`
+		}
+		if err := decode(r, &req); err != nil {
+			return nil, err
+		}
+		return nil, s.Hub.Transfer(r.Context(), req.DeviceID, req.Play)
+	})
 	s.mux.HandleFunc("GET "+ArtPath+"{id}", func(w http.ResponseWriter, r *http.Request) {
 		if _, ok := s.who(r); !ok {
 			writeErr(w, http.StatusUnauthorized, "sign in with a token")

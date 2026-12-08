@@ -49,6 +49,8 @@ type View struct {
 	Sessions []Playing `json:"sessions"`
 	Now      time.Time `json:"now"`
 	Extras   bool      `json:"extras,omitempty"`
+	Queue    bool      `json:"queue,omitempty"`
+	WebPlay  bool      `json:"webPlay,omitempty"`
 }
 
 const (
@@ -82,6 +84,7 @@ type Hub struct {
 	art     artState
 	plays   playLog
 	share   shareState
+	qstate  queueState
 }
 
 type running struct {
@@ -221,6 +224,14 @@ func (h *Hub) View() View {
 	v := View{Sessions: []Playing{}, Now: t, Extras: h.Extras != nil}
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	for _, r := range h.running {
+		if _, ok := r.impl.(now.Queuer); ok {
+			v.Queue = true
+		}
+		if _, ok := r.impl.(now.WebPlayer); ok {
+			v.WebPlay = true
+		}
+	}
 	for id, sessions := range h.held {
 		r := h.running[id]
 		if r == nil {

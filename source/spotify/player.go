@@ -1,10 +1,12 @@
 package spotify
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"slices"
@@ -19,6 +21,9 @@ import (
 const (
 	scopeRead    = "user-read-playback-state"
 	scopeControl = "user-modify-playback-state"
+	scopeStream  = "streaming"
+	scopeEmail   = "user-read-email"
+	scopePrivate = "user-read-private"
 	playingEvery = 3 * time.Second
 	pausedEvery  = 10 * time.Second
 	idleEvery    = 30 * time.Second
@@ -205,16 +210,27 @@ func (e *apiError) Error() string {
 // 401 gets one fresh token, anything else not 2xx is an apiError (or a
 // rateLimited). out is filled only by a 200 with a body.
 func (sp *Spotify) call(ctx context.Context, method, path string, out any) (int, error) {
+	return sp.callBody(ctx, method, path, nil, out)
+}
+
+func (sp *Spotify) callBody(ctx context.Context, method, path string, body []byte, out any) (int, error) {
 	for try := 0; ; try++ {
 		tok, err := sp.access(ctx)
 		if err != nil {
 			return 0, err
 		}
-		req, err := http.NewRequestWithContext(ctx, method, sp.api+path, nil)
+		var r io.Reader
+		if len(body) > 0 {
+			r = bytes.NewReader(body)
+		}
+		req, err := http.NewRequestWithContext(ctx, method, sp.api+path, r)
 		if err != nil {
 			return 0, err
 		}
 		req.Header.Set("Authorization", "Bearer "+tok)
+		if len(body) > 0 {
+			req.Header.Set("Content-Type", "application/json")
+		}
 		res, err := client.Do(req)
 		if err != nil {
 			return 0, err
@@ -403,4 +419,146 @@ func (sp *Spotify) Control(ctx context.Context, device string, c now.Command) er
 	}
 	_, err := sp.call(ctx, method, p, nil)
 	return err
+}
+
+type apiTrack struct {
+	URI        string `json:"uri"`
+	ID         string `json:"id"`
+	Type       string `json:"type"`
+	Name       string `json:"name"`
+	DurationMs int64  `json:"duration_ms"`
+	Explicit   bool   `json:"explicit"`
+	Artists    []struct {
+		Name string `json:"name"`
+	} `json:"artists"`
+	Album struct {
+		Name   string  `json:"name"`
+		Images []image `json:"images"`
+	} `json:"album"`
+}
+
+func (t apiTrack) toSearchTrack() now.SearchTrack {
+	out := now.SearchTrack{
+		URI:        t.URI,
+		ID:         t.ID,
+		Title:      t.Name,
+		Album:      t.Album.Name,
+		DurationMs: t.DurationMs,
+		Explicit:   t.Explicit,
+	}
+	for _, a := range t.Artists {
+		if a.Name != "" {
+			out.Artists = append(out.Artists, a.Name)
+		}
+	}
+	// Prefer medium thumbnail (~300px, usually index 1) for fast list rendering.
+	if n := len(t.Album.Images); n > 0 {
+		idx := min(1, n-1)
+		out.Art = t.Album.Images[idx].URL
+	}
+	return out
+}
+
+// Search queries Spotify's track catalog using the signed-in owner's token.
+func (sp *Spotify) Search(ctx context.Context, query string, limit int) ([]now.SearchTrack, error) {
+	query = strings.TrimSpace(query)
+	if query == "" {
+		return []now.SearchTrack{}, nil
+	}
+	if limit <= 0 || limit > 20 {
+		limit = 10
+	}
+	q := url.Values{"q": {query}, "type": {"track"}, "limit": {strconv.Itoa(limit)}}
+	var res struct {
+		Tracks struct {
+			Items []apiTrack `json:"items"`
+		} `json:"tracks"`
+	}
+	if _, err := sp.call(ctx, http.MethodGet, "/v1/search?"+q.Encode(), &res); err != nil {
+		return nil, err
+	}
+	out := make([]now.SearchTrack, 0, len(res.Tracks.Items))
+	for _, it := range res.Tracks.Items {
+		if it.URI == "" || it.Name == "" {
+			continue
+		}
+		out = append(out, it.toSearchTrack())
+	}
+	return out, nil
+}
+
+// Queue returns the upcoming tracks in the user's Spotify playback queue.
+func (sp *Spotify) Queue(ctx context.Context) ([]now.SearchTrack, error) {
+	var res struct {
+		Queue []apiTrack `json:"queue"`
+	}
+	status, err := sp.call(ctx, http.MethodGet, "/v1/me/player/queue", &res)
+	if err != nil {
+		return nil, err
+	}
+	if status == http.StatusNoContent {
+		return []now.SearchTrack{}, nil
+	}
+	out := make([]now.SearchTrack, 0, min(len(res.Queue), 20))
+	for _, it := range res.Queue {
+		if it.Type != "" && it.Type != "track" {
+			continue
+		}
+		if it.URI == "" || it.Name == "" {
+			continue
+		}
+		out = append(out, it.toSearchTrack())
+		if len(out) >= 20 {
+			break
+		}
+	}
+	return out, nil
+}
+
+// Enqueue adds a Spotify track URI to the user's playback queue.
+func (sp *Spotify) Enqueue(ctx context.Context, uri string) error {
+	if !sp.can(scopeControl) {
+		return errors.New("spotify: the sign-in lacks " + scopeControl + "; set Spotify up again with it")
+	}
+	if !strings.HasPrefix(uri, "spotify:track:") || len(uri) <= len("spotify:track:") {
+		return errors.New("spotify: invalid track URI")
+	}
+	q := url.Values{"uri": {uri}}
+	if _, err := sp.call(ctx, http.MethodPost, "/v1/me/player/queue?"+q.Encode(), nil); err != nil {
+		return err
+	}
+	_ = sp.Refresh(ctx)
+	return nil
+}
+
+// WebToken returns a fresh access token for the Spotify Web Playback SDK.
+func (sp *Spotify) WebToken(ctx context.Context) (string, time.Time, error) {
+	if !sp.can(scopeStream) {
+		return "", time.Time{}, errors.New("spotify: sign in again to enable browser playback (missing streaming scope)")
+	}
+	tok, err := sp.access(ctx)
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	sp.mu.Lock()
+	exp := sp.tok.Expires
+	sp.mu.Unlock()
+	return tok, exp, nil
+}
+
+// Transfer moves Spotify playback to deviceID (e.g. a Web Playback SDK browser device).
+func (sp *Spotify) Transfer(ctx context.Context, deviceID string, play bool) error {
+	if !sp.can(scopeControl) {
+		return errors.New("spotify: the sign-in lacks " + scopeControl + "; set Spotify up again with it")
+	}
+	deviceID = strings.TrimSpace(deviceID)
+	if deviceID == "" {
+		return errors.New("spotify: deviceId is required")
+	}
+	body, _ := json.Marshal(map[string]any{"device_ids": []string{deviceID}, "play": play})
+	if _, err := sp.callBody(ctx, http.MethodPut, "/v1/me/player", body, nil); err != nil {
+		return err
+	}
+	_ = sp.Refresh(ctx)
+	return nil
 }

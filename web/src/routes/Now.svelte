@@ -2,7 +2,9 @@
   import { playerApi } from '../lib/api'
   import Icon, { type IconName } from '../lib/common/Icon.svelte'
   import PlayerStage from '../lib/player/PlayerStage.svelte'
+  import QueueDrawer from '../lib/player/QueueDrawer.svelte'
   import SharePlayer from '../lib/player/SharePlayer.svelte'
+  import WebPlayerButton from '../lib/player/WebPlayerButton.svelte'
   import { href, type Route } from '../lib/router.svelte'
 
   let { nav }: { nav: { route: Route; label: string; icon: IconName }[] } = $props()
@@ -11,6 +13,8 @@
 
 <PlayerStage flag={playerApi.flag} make={playerApi.makeExtras}>
   {#snippet actions()}
+    <WebPlayerButton />
+    <QueueDrawer search={playerApi.search} queue={playerApi.queue} enqueue={playerApi.enqueue} />
     <SharePlayer />
     <div class="menu">
       <button class="ctl" aria-label="Menu" aria-expanded={menu} onclick={() => (menu = !menu)}><Icon name="menu" size={18} /></button>

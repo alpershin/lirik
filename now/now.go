@@ -178,6 +178,34 @@ type Controller interface {
 	Control(ctx context.Context, session string, c Command) error
 }
 
+// SearchTrack is a track returned by a source's search or playback queue.
+type SearchTrack struct {
+	URI        string   `json:"uri"`
+	ID         string   `json:"id"`
+	Title      string   `json:"title"`
+	Artists    []string `json:"artists"`
+	Album      string   `json:"album,omitempty"`
+	DurationMs int64    `json:"durationMs"`
+	Art        string   `json:"art,omitempty"`
+	Explicit   bool     `json:"explicit,omitempty"`
+	HasLyrics  bool     `json:"hasLyrics,omitempty"`
+	Synced     bool     `json:"synced,omitempty"`
+}
+
+// Queuer is a source that can search tracks and manage a playback queue.
+type Queuer interface {
+	Search(ctx context.Context, query string, limit int) ([]SearchTrack, error)
+	Queue(ctx context.Context) ([]SearchTrack, error)
+	Enqueue(ctx context.Context, uri string) error
+}
+
+// WebPlayer is a source that can supply a browser playback SDK with a
+// short-lived access token and transfer playback to that browser device.
+type WebPlayer interface {
+	WebToken(ctx context.Context) (token string, expires time.Time, err error)
+	Transfer(ctx context.Context, deviceID string, play bool) error
+}
+
 // Problems a user can mark lyrics with.
 const (
 	Missing = "missing"

@@ -34,7 +34,7 @@ func init() {
 const (
 	accountsURL = "https://accounts.spotify.com"
 	apiURL      = "https://api.spotify.com"
-	scopes      = scopeRead + " " + scopeControl
+	scopes      = scopeRead + " " + scopeControl + " " + scopeStream + " " + scopeEmail + " " + scopePrivate
 	kvSetup     = "setup"
 	kvToken     = "token"
 )

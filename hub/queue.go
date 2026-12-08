@@ -1,0 +1,221 @@
+package hub
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/zcag/lirik/now"
+	"github.com/zcag/lirik/store"
+)
+
+const (
+	searchCacheTTL = 60 * time.Second
+	searchCacheMax = 64
+	queueWindow    = 5 * time.Minute
+	queueMax       = 6
+)
+
+type searchEntry struct {
+	tracks []now.SearchTrack
+	at     time.Time
+}
+
+type queueState struct {
+	mu      sync.Mutex
+	cache   map[string]searchEntry
+	order   []string
+	enqRate map[string][]time.Time
+}
+
+func (q *queueState) getCache(key string) ([]now.SearchTrack, bool) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	e, ok := q.cache[key]
+	if !ok || time.Since(e.at) > searchCacheTTL {
+		return nil, false
+	}
+	out := make([]now.SearchTrack, len(e.tracks))
+	copy(out, e.tracks)
+	return out, true
+}
+
+func (q *queueState) putCache(key string, tracks []now.SearchTrack) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.cache == nil {
+		q.cache = map[string]searchEntry{}
+	}
+	if _, exists := q.cache[key]; !exists {
+		q.order = append(q.order, key)
+		for len(q.order) > searchCacheMax {
+			delete(q.cache, q.order[0])
+			q.order = q.order[1:]
+		}
+	}
+	cp := make([]now.SearchTrack, len(tracks))
+	copy(cp, tracks)
+	q.cache[key] = searchEntry{tracks: cp, at: time.Now()}
+}
+
+func (q *queueState) allowEnqueue(ip string) bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.enqRate == nil {
+		q.enqRate = map[string][]time.Time{}
+	}
+	t := time.Now()
+	var kept []time.Time
+	for _, at := range q.enqRate[ip] {
+		if t.Sub(at) < queueWindow {
+			kept = append(kept, at)
+		}
+	}
+	if len(kept) >= queueMax {
+		q.enqRate[ip] = kept
+		return false
+	}
+	q.enqRate[ip] = append(kept, t)
+	return true
+}
+
+func (h *Hub) queuer() now.Queuer {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, r := range h.running {
+		if q, ok := r.impl.(now.Queuer); ok {
+			return q
+		}
+	}
+	return nil
+}
+
+func (h *Hub) webPlayer() now.WebPlayer {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, r := range h.running {
+		if wp, ok := r.impl.(now.WebPlayer); ok {
+			return wp
+		}
+	}
+	return nil
+}
+
+func (h *Hub) annotateLyrics(tracks []now.SearchTrack) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for i := range tracks {
+		t := now.Track{Title: tracks[i].Title, Artists: tracks[i].Artists, Album: tracks[i].Album, DurationMs: tracks[i].DurationMs}
+		if l := h.lyr.ownFor(t); l != nil {
+			tracks[i].HasLyrics = true
+			tracks[i].Synced = l.Synced
+			continue
+		}
+		if l := h.lyr.found[lyricsKey(t)]; l != nil {
+			tracks[i].HasLyrics = true
+			tracks[i].Synced = l.Synced
+		}
+	}
+}
+
+// Search queries the active queue-capable source (Spotify) with a short cache
+// and annotates results with known local/cached lyrics availability.
+func (h *Hub) Search(ctx context.Context, query string, limit int) ([]now.SearchTrack, error) {
+	q := h.queuer()
+	if q == nil {
+		return nil, fmt.Errorf("%w: no source supports search", store.ErrNotFound)
+	}
+	trimmed := strings.TrimSpace(query)
+	if trimmed == "" {
+		return []now.SearchTrack{}, nil
+	}
+	if limit <= 0 || limit > 20 {
+		limit = 10
+	}
+	cacheKey := fmt.Sprintf("%d:%s", limit, strings.ToLower(trimmed))
+	if cached, ok := h.qstate.getCache(cacheKey); ok {
+		h.annotateLyrics(cached)
+		return cached, nil
+	}
+	tracks, err := q.Search(ctx, trimmed, limit)
+	if err != nil {
+		return nil, err
+	}
+	h.qstate.putCache(cacheKey, tracks)
+	h.annotateLyrics(tracks)
+	return tracks, nil
+}
+
+// Queue returns upcoming tracks in the active queue-capable source.
+func (h *Hub) Queue(ctx context.Context) ([]now.SearchTrack, error) {
+	q := h.queuer()
+	if q == nil {
+		return []now.SearchTrack{}, nil
+	}
+	tracks, err := q.Queue(ctx)
+	if err != nil {
+		return nil, err
+	}
+	h.annotateLyrics(tracks)
+	return tracks, nil
+}
+
+// Enqueue adds uri to the playback queue of the active queue-capable source.
+func (h *Hub) Enqueue(ctx context.Context, uri string) error {
+	q := h.queuer()
+	if q == nil {
+		return fmt.Errorf("%w: no source supports queue", store.ErrNotFound)
+	}
+	uri = strings.TrimSpace(uri)
+	if uri == "" {
+		return fmt.Errorf("%w: uri is required", ErrInvalid)
+	}
+	return q.Enqueue(ctx, uri)
+}
+
+// SharedSearch lets anyone who can view the public page search tracks.
+func (h *Hub) SharedSearch(ctx context.Context, key, control, query string, limit int) ([]now.SearchTrack, error) {
+	if _, err := h.ShareOpen(ctx, key, control); err != nil {
+		return nil, err
+	}
+	return h.Search(ctx, query, limit)
+}
+
+// SharedQueue lets anyone who can view the public page see the upcoming queue.
+func (h *Hub) SharedQueue(ctx context.Context, key, control string) ([]now.SearchTrack, error) {
+	if _, err := h.ShareOpen(ctx, key, control); err != nil {
+		return nil, err
+	}
+	return h.Queue(ctx)
+}
+
+// SharedEnqueue lets a public page visitor add a track to the queue, rate-limited by IP.
+func (h *Hub) SharedEnqueue(ctx context.Context, key, control, uri, ip string) error {
+	if _, err := h.ShareOpen(ctx, key, control); err != nil {
+		return err
+	}
+	if !h.qstate.allowEnqueue(ip) {
+		return ErrRateLimited
+	}
+	return h.Enqueue(ctx, uri)
+}
+
+// WebToken returns a short-lived access token for the owner's browser playback SDK.
+func (h *Hub) WebToken(ctx context.Context) (string, time.Time, error) {
+	wp := h.webPlayer()
+	if wp == nil {
+		return "", time.Time{}, fmt.Errorf("%w: no source supports browser playback", store.ErrNotFound)
+	}
+	return wp.WebToken(ctx)
+}
+
+// Transfer moves playback to a browser Web Playback SDK device ID.
+func (h *Hub) Transfer(ctx context.Context, deviceID string, play bool) error {
+	wp := h.webPlayer()
+	if wp == nil {
+		return fmt.Errorf("%w: no source supports browser playback", store.ErrNotFound)
+	}
+	return wp.Transfer(ctx, deviceID, play)
+}

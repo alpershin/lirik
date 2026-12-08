@@ -3,6 +3,7 @@
   import { NOW_PLAYING, playerApi, type PlayerPage, type PlayerView } from '../lib/api'
   import Icon from '../lib/common/Icon.svelte'
   import PlayerStage from '../lib/player/PlayerStage.svelte'
+  import QueueDrawer from '../lib/player/QueueDrawer.svelte'
   import { load, save } from '../lib/local'
   import { controlThrough, setPlayer } from '../lib/player.svelte'
 
@@ -122,6 +123,7 @@
 {#if phase === 'open' || (phase === 'locked' && (key || control))}
   <PlayerStage flag={controls === 'on' ? playerApi.flagShared(control) : undefined} make={playerApi.makeExtrasShared(key, control)}>
     {#snippet actions()}
+      <QueueDrawer search={playerApi.searchShared(key, control)} queue={playerApi.queueShared(key, control)} enqueue={playerApi.enqueueShared(key, control)} />
       {#if controls === 'on'}
         <button class="ctl" aria-label="Lock the controls" title="Lock the controls" onclick={forget}><Icon name="lock" size={18} /></button>
       {:else if controls === 'ask'}

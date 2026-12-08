@@ -91,6 +91,28 @@ func (s *Server) publicRoutes() {
 		}
 		return nil, s.Hub.SharedExtras(r.Context(), req.Key, req.Control)
 	})
+	s.open("GET "+PublicPath+"/search", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		q := r.URL.Query()
+		tracks, err := s.Hub.SharedSearch(r.Context(), q.Get("k"), q.Get("c"), q.Get("q"), int(queryInt(r, "limit")))
+		return map[string]any{"tracks": tracks}, err
+	})
+	s.open("GET "+PublicPath+"/queue", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		q := r.URL.Query()
+		tracks, err := s.Hub.SharedQueue(r.Context(), q.Get("k"), q.Get("c"))
+		return map[string]any{"tracks": tracks}, err
+	})
+	s.open("POST "+PublicPath+"/queue", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		var req struct {
+			Key     string `json:"k"`
+			Control string `json:"c"`
+			URI     string `json:"uri"`
+		}
+		if err := decode(r, &req); err != nil {
+			return nil, err
+		}
+		ip, _ := s.client(r)
+		return nil, s.Hub.SharedEnqueue(r.Context(), req.Key, req.Control, req.URI, ip.String())
+	})
 	s.mux.HandleFunc("GET "+PublicPath+"/live", s.publicLive)
 	s.mux.HandleFunc("GET "+PublicPath+"/art/{id}", func(w http.ResponseWriter, r *http.Request) {
 		if _, err := s.Hub.ShareOpen(r.Context(), r.URL.Query().Get("k"), r.URL.Query().Get("c")); err != nil {

@@ -128,6 +128,21 @@ export interface PlayerView {
   sessions: Playing[]
   now: string
   extras?: boolean
+  queue?: boolean
+  webPlay?: boolean
+}
+
+export interface SearchTrack {
+  uri: string
+  id: string
+  title: string
+  artists: string[]
+  album?: string
+  durationMs: number
+  art?: string
+  explicit?: boolean
+  hasLyrics?: boolean
+  synced?: boolean
 }
 
 export interface MediaCommand {
@@ -310,4 +325,14 @@ export const playerApi = {
   makeExtras: ((session) => req<void>('POST', '/api/v1/lyrics/extras', { session })) as MakeExtras,
   makeExtrasShared: (k: string, c: string): MakeExtras => () => req<void>('POST', `${NOW_PLAYING}/extras`, { k, c }),
   flagShared: (control: string): FlagLyrics => (_, f) => req<void>('POST', `${NOW_PLAYING}/flag`, f ? { control, ...f } : { control, clear: true }),
+  search: (query: string, limit = 12) => req<{ tracks: SearchTrack[] }>('GET', '/api/v1/player/search' + q({ q: query, limit: String(limit) })).then((r) => r.tracks),
+  queue: () => req<{ tracks: SearchTrack[] }>('GET', '/api/v1/player/queue').then((r) => r.tracks),
+  enqueue: (uri: string) => req<void>('POST', '/api/v1/player/queue', { uri }),
+  webToken: () => req<{ token: string; expires: string }>('GET', '/api/v1/player/web-token'),
+  transfer: (deviceId: string, play = true) => req<void>('POST', '/api/v1/player/transfer', { deviceId, play }),
+  searchShared: (k: string, c: string) => (query: string, limit = 12) =>
+    req<{ tracks: SearchTrack[] }>('GET', `${NOW_PLAYING}/search` + q({ k, c, q: query, limit: String(limit) })).then((r) => r.tracks),
+  queueShared: (k: string, c: string) => () =>
+    req<{ tracks: SearchTrack[] }>('GET', `${NOW_PLAYING}/queue` + q({ k, c })).then((r) => r.tracks),
+  enqueueShared: (k: string, c: string) => (uri: string) => req<void>('POST', `${NOW_PLAYING}/queue`, { k, c, uri }),
 }

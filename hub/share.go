@@ -261,7 +261,7 @@ func (h *Hub) sharedSession(ctx context.Context, control string) (string, error)
 // sees the session whole, paused too.
 func (h *Hub) SharedView(artPath string, controls bool) View {
 	v := h.View()
-	out := View{Sessions: []Playing{}, Now: v.Now, Extras: v.Extras}
+	out := View{Sessions: []Playing{}, Now: v.Now, Extras: v.Extras, Queue: v.Queue}
 	for _, p := range v.Sessions {
 		if !p.Playing && !controls {
 			continue
