@@ -123,6 +123,21 @@ minute with none) and `at`, then `resolvedAt`, `resolvedBy` and `resolution` onc
 has its entry changed. `DELETE /api/v1/lyrics/list` with the song closes its entries. `POST /api/v1/lyrics/list/{id}/resolve`
 `{"resolution": "instrumental"}` closes one when there is nothing to give.
 
+### Listening
+
+On a Mac set up for it ([LISTEN.md](LISTEN.md)), lirik listens to a song and writes its lyrics down with their times: the
+Spotify app on lirik's machine plays it through, muted, Demucs takes the voice out and Whisper does the rest. One song at a
+time; whatever Spotify played stops.
+
+`GET /api/v1/lyrics/listen` is `{"available": true, "job": {...}}`: whether this server can, and the song being listened to or
+the last one (`null` when none was since it started): `id`, `title`, `artist`, `album`, `durationMs`, `track` (the Spotify URI),
+`stage` (starting, recording, separating, recognizing, then done, failed or stopped), `done` (how much of the stage, 0–1),
+`error`, `started`, `ended`, and once done `result`: `lrc`, `lines`, and with words given `given` and `matched` (lines heard).
+`POST /api/v1/lyrics/listen` starts one: the song (`title`, `artist`, `album`, `durationMs`), `link` (its Spotify link or URI;
+without one it is searched for) and `text` (its words, when known: they are timed rather than written down). 409 while another
+runs, 404 when the server can't listen. `DELETE /api/v1/lyrics/listen` stops it. The LRC is a draft: nothing is saved until
+it is given with `PUT /api/v1/lyrics`.
+
 ## History
 
 `GET /api/v1/history?since=&until=` is every play started in the span (RFC 3339 times or dates; the last week by default),

@@ -73,6 +73,9 @@ type Hub struct {
 	// PublicURL is the server's external address, for sources that sign in
 	// through a redirect. Empty when unknown.
 	PublicURL string
+	// Listener makes timed lyrics of a song by listening to it; nil when
+	// this machine can't.
+	Listener Listener
 
 	ctx     context.Context
 	mu      sync.Mutex
@@ -85,6 +88,7 @@ type Hub struct {
 	plays   playLog
 	share   shareState
 	qstate  queueState
+	lis     listenState
 }
 
 type running struct {

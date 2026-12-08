@@ -18,6 +18,7 @@ import (
 
 	"github.com/zcag/lirik/extras"
 	"github.com/zcag/lirik/hub"
+	"github.com/zcag/lirik/listen"
 	"github.com/zcag/lirik/server"
 	_ "github.com/zcag/lirik/source/demo"
 	_ "github.com/zcag/lirik/source/hook"
@@ -48,6 +49,9 @@ Settings come from flags or the environment:
   --extras-model / LIRIK_EXTRAS_MODEL  the model it runs
   --extras-key / LIRIK_EXTRAS_KEY  its API key, if it needs one
   --extras-lang / LIRIK_EXTRAS_LANG  what lyrics are translated into, ISO 639-1 (default en)
+
+On a Mac with the Spotify app, lirik can listen to a song and write its lyrics down with their times
+(Lyrics list → «Распознать»): set it up with scripts/listen-setup.sh (docs/LISTEN.md).
 `
 
 func main() {
@@ -108,7 +112,7 @@ func main() {
 		} else if ex.Model == "" {
 			fail(errors.New("--extras-url needs --extras-model"))
 		}
-		err = serve(ctx, st, *addr, *public, prefixes(*trust), prefixes(*proxies), ex)
+		err = serve(ctx, st, *addr, *public, prefixes(*trust), prefixes(*proxies), ex, *data)
 	case "token":
 		if fs.NArg() != 1 {
 			fail(errors.New("lirik token NAME"))
@@ -136,12 +140,18 @@ func main() {
 	}
 }
 
-func serve(ctx context.Context, st *store.Store, addr, public string, trust, proxies []netip.Prefix, ex *extras.Maker) error {
+func serve(ctx context.Context, st *store.Store, addr, public string, trust, proxies []netip.Prefix, ex *extras.Maker, data string) error {
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	if toks, err := st.Tokens(ctx); err == nil && len(toks) == 0 && len(trust) == 0 {
 		log.Info("no tokens yet: make one with `lirik token NAME` and sign in to the web app with it")
 	}
 	h := &hub.Hub{Store: st, Log: log, PublicURL: public, Extras: ex}
+	if tools, err := listen.Find(data); err != nil {
+		log.Info("listening to songs is off", "why", err)
+	} else {
+		h.Listener = tools
+		log.Info("listening to songs is on", "demucs", tools.Python != "", "model", filepath.Base(tools.Model))
+	}
 	if err := h.Start(ctx); err != nil {
 		return err
 	}

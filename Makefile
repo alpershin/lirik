@@ -1,10 +1,15 @@
-.PHONY: build web check dev test android
+.PHONY: build web check dev test android listen
 
 build: web
 	go build -o bin/lirik ./cmd/lirik
 
 web:
 	cd web && npm ci --silent && npm run build
+
+# lirik-listen, which records a song the Spotify app plays for listening (macOS 14.2+);
+# scripts/listen-setup.sh sets up the rest.
+listen:
+	swiftc -O -o bin/lirik-listen tools/listen/listen.swift
 
 check:
 	test -z "$$(gofmt -l .)"

@@ -20,7 +20,16 @@
   import { artists, canDo, control, fmtTime, lineAt, lyricsDelay, player, positionOf, sungAt, ticking, togglePlay } from '../player.svelte'
   import { toast, toastError } from '../ui.svelte'
 
-  let { song, lyrics, onclose, onsaved }: { song: StudioSong; lyrics?: Lyrics; onclose: () => void; onsaved?: () => void } = $props()
+  // draft is text to start from in place of the lyrics (LRC from listening
+  // to the song); source is what the saved lyrics say they came from.
+  let {
+    song,
+    lyrics,
+    draft,
+    source = 'LRC Studio',
+    onclose,
+    onsaved,
+  }: { song: StudioSong; lyrics?: Lyrics; draft?: string; source?: string; onclose: () => void; onsaved?: () => void } = $props()
 
   const fold = (x: string) => x.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim()
 
@@ -33,7 +42,7 @@
   let step = $state<'text' | 'sync'>('text')
   // The lyrics as they were when the studio opened; later updates from
   // the player do not overwrite what is being edited.
-  const initial = untrack(() => textOf(lyrics))
+  const initial = untrack(() => draft ?? textOf(lyrics))
   let text = $state(initial)
   let lines = $state<StudioLine[]>([])
   let cursor = $state(0)
@@ -155,7 +164,7 @@
         album: song.album,
         durationMs: song.durationMs,
         text: body,
-        source: 'LRC Studio',
+        source,
       })
       dirty = false
       toast(synced ? 'Синхронизированный текст сохранён' : 'Текст сохранён')

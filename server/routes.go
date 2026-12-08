@@ -163,6 +163,27 @@ func (s *Server) routes() {
 	s.owner("PUT /api/v1/lyrics", set)
 	s.owner("DELETE /api/v1/lyrics", set)
 
+	// Listening: the Spotify app on lirik's machine plays a song muted and
+	// Whisper writes its lyrics down with their times, as a draft.
+	s.owner("GET /api/v1/lyrics/listen", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		return map[string]any{"available": s.Hub.Listener != nil, "job": s.Hub.Listening()}, nil
+	})
+	s.owner("POST /api/v1/lyrics/listen", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		var req hub.ListenRequest
+		if err := decode(r, &req); err != nil {
+			return nil, err
+		}
+		j, err := s.Hub.Listen(r.Context(), req)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"job": j}, nil
+	})
+	s.owner("DELETE /api/v1/lyrics/listen", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		s.Hub.StopListening()
+		return nil, nil
+	})
+
 	list := func(w http.ResponseWriter, r *http.Request) (any, error) {
 		l, err := s.Hub.List(r.Context(), r.URL.Query().Get("all") == "true")
 		return map[string]any{"flags": l}, err

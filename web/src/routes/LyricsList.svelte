@@ -1,6 +1,8 @@
 <script lang="ts">
-  import { api, type ListEntry } from '../lib/api'
+  import { api, type ListEntry, type Listening, type ListenSong } from '../lib/api'
   import Icon from '../lib/common/Icon.svelte'
+  import ListenDialog, { running, sameSong, stageNames } from '../lib/ListenDialog.svelte'
+  import LrcStudio from '../lib/player/LrcStudio.svelte'
   import { fmtTime } from '../lib/player.svelte'
   import { tick } from 'svelte'
   import { href, router } from '../lib/router.svelte'
@@ -44,6 +46,44 @@
     reload()
   }
 
+  // Listening: lirik plays a song muted on its Mac and Whisper writes the
+  // words down; the job is looked at every second while it runs.
+  let canListen = $state(false)
+  let job = $state<Listening | null>(null)
+  let listenFor = $state<{ song: ListenSong; known: string }>()
+  let studio = $state<Listening>()
+  let dismissed = $state(0)
+
+  async function loadListening() {
+    try {
+      const r = await api.listening()
+      canListen = r.available
+      job = r.job ?? null
+    } catch {
+      canListen = false
+    }
+  }
+
+  $effect(() => {
+    loadListening()
+  })
+  const active = $derived(running(job))
+  $effect(() => {
+    if (!active) return
+    const t = setInterval(loadListening, 1000)
+    return () => clearInterval(t)
+  })
+
+  const songOf = (f: ListEntry): ListenSong => ({ title: f.title, artist: f.artist, album: f.album, durationMs: f.durationMs, link: f.link })
+  // The words shown when it was flagged are worth timing unless they were
+  // the wrong ones (the list carries them only sometimes).
+  const knownOf = (f: ListEntry) => (f.shown?.lines?.length && !f.shown.instrumental && f.problem !== 'words' ? f.shown.lines.map((l) => l.text).join('\n') : '')
+
+  function openStudio(j: Listening) {
+    listenFor = undefined
+    studio = j
+  }
+
   const when = (s: string) => new Date(s).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 </script>
 
@@ -55,6 +95,17 @@
   Songs to find or fix lyrics for: the ones you flag while they play, and every song that played a minute with none.
   Set lyrics for a song (<code>PUT /api/v1/lyrics</code>) and its entry closes by itself. Your own tools or agents can work through it over the API.
 </p>
+
+{#if job && job.id !== dismissed && (running(job) || job.stage === 'done')}
+  <div class="listening" class:ready={job.stage === 'done'}>
+    <Icon name="mic" size={16} />
+    <span class="grow">
+      {#if job.stage === 'done'}Черновик текста готов: «{job.title}»{:else}{stageNames[job.stage] ?? 'Распознаю'}: «{job.title}»{job.stage !== 'starting' ? ` · ${Math.round(job.done * 100)}%` : ''}{/if}
+    </span>
+    <button class="btn" onclick={() => (listenFor = { song: { title: job!.title, artist: job!.artist, album: job!.album, durationMs: job!.durationMs, link: job!.track }, known: '' })}>Открыть</button>
+    {#if job.stage === 'done'}<button class="icon-btn" aria-label="Скрыть" onclick={() => (dismissed = job!.id)}><Icon name="x" size={14} /></button>{/if}
+  </div>
+{/if}
 
 {#if !loading && !list.length}
   <div class="empty"><Icon name="check" size={28} /><p>{all ? 'Nothing was ever on the list.' : 'Nothing to fix.'}</p></div>
@@ -77,14 +128,68 @@
       {#if f.shown}<p class="meta muted">Showing then: {f.shown.source ?? f.shown.origin}{f.shown.record ? ' ' + f.shown.record : ''}</p>{/if}
       {#if f.resolvedAt}
         <p class="meta">Closed {when(f.resolvedAt)}{f.resolvedBy ? ' by ' + f.resolvedBy : ''}{f.resolution ? ': ' + f.resolution : ''}</p>
-      {:else}
-        <button class="btn" onclick={() => resolve(f)}>Close</button>
       {/if}
+      <div class="acts">
+        {#if canListen}
+          <button class="btn" onclick={() => (listenFor = { song: songOf(f), known: knownOf(f) })}>
+            <Icon name="mic" size={14} />{sameSong(job, songOf(f)) && running(job) ? 'Распознаётся…' : sameSong(job, songOf(f)) && job?.stage === 'done' ? 'Черновик готов' : 'Распознать'}
+          </button>
+        {/if}
+        {#if !f.resolvedAt}<button class="btn" onclick={() => resolve(f)}>Close</button>{/if}
+      </div>
     </li>
   {/each}
 </ul>
 
+{#if listenFor}
+  <ListenDialog song={listenFor.song} known={listenFor.known} {job} onstarted={loadListening} onstudio={openStudio} onclose={() => (listenFor = undefined)} />
+{/if}
+
+{#if studio?.result}
+  <LrcStudio
+    song={{ title: studio.title, artist: studio.artist, album: studio.album, durationMs: studio.durationMs }}
+    draft={studio.result.lrc}
+    source="Whisper"
+    onclose={() => (studio = undefined)}
+    onsaved={() => {
+      dismissed = studio?.id ?? dismissed
+      reload()
+    }}
+  />
+{/if}
+
 <style>
+  .listening {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 0 0 14px;
+    padding: 10px 14px;
+    border-radius: var(--radius-l);
+    border: 1px solid var(--line);
+    background: var(--panel);
+    font-size: var(--fs-s);
+  }
+  .listening.ready {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+  }
+  .grow {
+    flex: 1;
+    min-width: 0;
+  }
+  .icon-btn {
+    display: grid;
+    place-items: center;
+    padding: 4px;
+    border-radius: var(--radius-s);
+    color: var(--muted);
+  }
+  .acts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
   header {
     display: flex;
     align-items: center;

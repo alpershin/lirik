@@ -243,6 +243,32 @@ export interface ListEntry extends LyricsFlag {
   resolution?: string
 }
 
+// Listening is a song lirik listens to (the Spotify app on its machine
+// plays it muted and Whisper writes the words down), or the last one.
+export interface Listening {
+  id: number
+  title: string
+  artist?: string
+  album?: string
+  durationMs?: number
+  track: string
+  stage: 'starting' | 'recording' | 'separating' | 'recognizing' | 'done' | 'failed' | 'stopped'
+  done: number
+  error?: string
+  result?: { lrc: string; lines: number; matched?: number; given?: boolean }
+  started: string
+  ended?: string
+}
+
+export interface ListenSong {
+  title: string
+  artist?: string
+  album?: string
+  durationMs?: number
+  link?: string
+  text?: string
+}
+
 // ExtrasSong is a song lirik made (or was given) extras for; key names
 // its words.
 export interface ExtrasSong {
@@ -309,6 +335,9 @@ export const api = {
   dropExtras: (key: string) => req<void>('DELETE', `/api/v1/lyrics/extras/${key}`),
   setLyrics: (g: { session?: string; title: string; artist?: string; album?: string; durationMs?: number; text: string; source?: string; note?: string }) =>
     req<{ lyrics: Lyrics }>('PUT', '/api/v1/lyrics', g),
+  listening: () => req<{ available: boolean; job?: Listening | null }>('GET', '/api/v1/lyrics/listen'),
+  listen: (s: ListenSong) => req<{ job: Listening }>('POST', '/api/v1/lyrics/listen', s),
+  stopListening: () => req<void>('DELETE', '/api/v1/lyrics/listen'),
   dropOwn: (s: OwnSong) => req<void>('DELETE', '/api/v1/lyrics', { title: s.title, artist: s.artist, durationMs: s.durationMs }),
   tokens: () => req<Token[]>('GET', '/api/v1/tokens'),
   newToken: (name: string) => req<{ token: string }>('POST', '/api/v1/tokens', { name }),
