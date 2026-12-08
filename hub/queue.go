@@ -16,6 +16,9 @@ const (
 	searchCacheMax = 64
 	queueWindow    = 5 * time.Minute
 	queueMax       = 6
+	// searchMax is the most results a search asks for: Spotify refuses a
+	// limit over 10 (400) for apps in development mode.
+	searchMax = 10
 )
 
 type searchEntry struct {
@@ -121,8 +124,14 @@ func (h *Hub) annotateLyrics(tracks []now.SearchTrack) {
 }
 
 // Search queries the active queue-capable source (Spotify) with a short cache
-// and annotates results with known local/cached lyrics availability.
+// and annotates results with known local/cached lyrics availability; their
+// covers are served by lirik, at ArtPath.
 func (h *Hub) Search(ctx context.Context, query string, limit int) ([]now.SearchTrack, error) {
+	tracks, err := h.search(ctx, query, limit)
+	return h.listArt(tracks, h.ArtPath), err
+}
+
+func (h *Hub) search(ctx context.Context, query string, limit int) ([]now.SearchTrack, error) {
 	q := h.queuer()
 	if q == nil {
 		return nil, fmt.Errorf("%w: no source supports search", store.ErrNotFound)
@@ -131,8 +140,8 @@ func (h *Hub) Search(ctx context.Context, query string, limit int) ([]now.Search
 	if trimmed == "" {
 		return []now.SearchTrack{}, nil
 	}
-	if limit <= 0 || limit > 20 {
-		limit = 10
+	if limit <= 0 || limit > searchMax {
+		limit = searchMax
 	}
 	cacheKey := fmt.Sprintf("%d:%s", limit, strings.ToLower(trimmed))
 	if cached, ok := h.qstate.getCache(cacheKey); ok {
@@ -148,8 +157,14 @@ func (h *Hub) Search(ctx context.Context, query string, limit int) ([]now.Search
 	return tracks, nil
 }
 
-// Queue returns upcoming tracks in the active queue-capable source.
+// Queue returns upcoming tracks in the active queue-capable source, their
+// covers served by lirik at ArtPath.
 func (h *Hub) Queue(ctx context.Context) ([]now.SearchTrack, error) {
+	tracks, err := h.queue(ctx)
+	return h.listArt(tracks, h.ArtPath), err
+}
+
+func (h *Hub) queue(ctx context.Context) ([]now.SearchTrack, error) {
 	q := h.queuer()
 	if q == nil {
 		return []now.SearchTrack{}, nil
@@ -176,19 +191,22 @@ func (h *Hub) Enqueue(ctx context.Context, uri string) error {
 }
 
 // SharedSearch lets anyone who can view the public page search tracks.
-func (h *Hub) SharedSearch(ctx context.Context, key, control, query string, limit int) ([]now.SearchTrack, error) {
+// Their covers are served at artPath, the public page's.
+func (h *Hub) SharedSearch(ctx context.Context, key, control, query string, limit int, artPath string) ([]now.SearchTrack, error) {
 	if _, err := h.ShareOpen(ctx, key, control); err != nil {
 		return nil, err
 	}
-	return h.Search(ctx, query, limit)
+	tracks, err := h.search(ctx, query, limit)
+	return h.listArt(tracks, artPath), err
 }
 
 // SharedQueue lets anyone who can view the public page see the upcoming queue.
-func (h *Hub) SharedQueue(ctx context.Context, key, control string) ([]now.SearchTrack, error) {
+func (h *Hub) SharedQueue(ctx context.Context, key, control, artPath string) ([]now.SearchTrack, error) {
 	if _, err := h.ShareOpen(ctx, key, control); err != nil {
 		return nil, err
 	}
-	return h.Queue(ctx)
+	tracks, err := h.queue(ctx)
+	return h.listArt(tracks, artPath), err
 }
 
 // SharedEnqueue lets a public page visitor add a track to the queue, rate-limited by IP.

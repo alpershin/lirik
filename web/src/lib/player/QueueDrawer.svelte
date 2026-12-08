@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte'
   import type { SearchTrack } from '../api'
   import Icon from '../common/Icon.svelte'
   import { fmtTime, player } from '../player.svelte'
@@ -8,13 +9,25 @@
     search,
     queue,
     enqueue,
+    startOpen = false,
   }: {
     search: (q: string) => Promise<SearchTrack[]>
     queue: () => Promise<SearchTrack[]>
     enqueue: (uri: string) => Promise<void>
+    startOpen?: boolean
   } = $props()
 
   let open = $state(false)
+  // A guest who came by the party screen's QR code wants to order a song:
+  // the search opens once, as soon as the page knows there is a queue.
+  let opened = false
+  $effect(() => {
+    if (untrack(() => startOpen) && player.queue && !opened) {
+      opened = true
+      open = true
+      loadQueue()
+    }
+  })
   let tab = $state<'search' | 'queue'>('search')
   let q = $state('')
   let results = $state<SearchTrack[]>([])

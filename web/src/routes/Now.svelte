@@ -1,19 +1,42 @@
 <script lang="ts">
-  import { playerApi } from '../lib/api'
+  import { playerApi, type Lyrics } from '../lib/api'
+  import LrcStudio, { type StudioSong } from '../lib/player/LrcStudio.svelte'
   import Icon, { type IconName } from '../lib/common/Icon.svelte'
   import PlayerStage from '../lib/player/PlayerStage.svelte'
   import QueueDrawer from '../lib/player/QueueDrawer.svelte'
   import SharePlayer from '../lib/player/SharePlayer.svelte'
   import WebPlayerButton from '../lib/player/WebPlayerButton.svelte'
+  import { guestLink, type TvSetup } from '../lib/player/TvOverlay.svelte'
+  import { artists, current, player } from '../lib/player.svelte'
   import { href, type Route } from '../lib/router.svelte'
 
   let { nav }: { nav: { route: Route; label: string; icon: IconName }[] } = $props()
   let menu = $state(false)
+
+  const s = $derived(current())
+  const editable = $derived(!!s && !['ad', 'talk', 'episode'].includes(s.track.kind ?? ''))
+  let studio = $state<{ song: StudioSong; lyrics?: Lyrics }>()
+  function openStudio() {
+    if (!s) return
+    studio = { song: { session: s.key, title: s.track.title, artist: artists(s), album: s.track.album, durationMs: s.track.durationMs }, lyrics: s.lyrics }
+  }
+
+  const tv: TvSetup = {
+    queue: () => (player.queue ? playerApi.queue() : Promise.resolve([])),
+    link: async () => {
+      const r = await playerApi.invite()
+      return guestLink(r.publicUrl, r.key)
+    },
+    share: async () => void (await playerApi.setShare({})),
+  }
 </script>
 
-<PlayerStage flag={playerApi.flag} make={playerApi.makeExtras}>
+<PlayerStage flag={playerApi.flag} make={playerApi.makeExtras} {tv}>
   {#snippet actions()}
     <WebPlayerButton />
+    {#if editable}
+      <button class="ctl" aria-label="LRC Studio: текст и тайминги" title="LRC Studio: вставить текст и расставить тайминги" onclick={openStudio}><Icon name="edit" size={18} /></button>
+    {/if}
     <QueueDrawer search={playerApi.search} queue={playerApi.queue} enqueue={playerApi.enqueue} />
     <SharePlayer />
     <div class="menu">
@@ -32,6 +55,10 @@
     <a href={href('sources')}>Connect a player</a>
   {/snippet}
 </PlayerStage>
+
+{#if studio}
+  <LrcStudio song={studio.song} lyrics={studio.lyrics} onclose={() => (studio = undefined)} />
+{/if}
 
 <style>
   .menu {

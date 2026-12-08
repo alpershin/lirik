@@ -2,7 +2,7 @@
   import { onDestroy, tick } from 'svelte'
   import type { LyricLine, Playing } from '../api'
   import { extras, readingOf } from '../extras.svelte'
-  import { canDo, control, lineAt, positionOf, ticking } from '../player.svelte'
+  import { canDo, control, lineAt, lyricsDelay, sungAt, ticking } from '../player.svelte'
   import Bars from './Bars.svelte'
   import LyricsCredit from './LyricsCredit.svelte'
 
@@ -51,7 +51,7 @@
 
   const stop = ticking((now) => {
     if (!lines.length) return
-    const pos = positionOf(s, now) + LEAD
+    const pos = sungAt(s, now) + LEAD
     const i = lineAt(lines, pos)
     const at = i >= 0 ? lines[i].at : 0
     const next = lines[i + 1]?.at ?? Math.min(at + 5000, s.track.durationMs ?? at + 5000)
@@ -101,7 +101,7 @@
   function seek(at: number) {
     if (!seekable) return
     holdUntil = 0
-    control(s, { op: 'seek', positionMs: Math.max(0, at - 100) })
+    control(s, { op: 'seek', positionMs: Math.max(0, at - 100 + lyricsDelay.ms) })
   }
 
   const far = (i: number) => Math.min(Math.abs(i - active), 4)

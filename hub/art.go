@@ -15,13 +15,16 @@ import (
 	"time"
 
 	"github.com/zcag/lirik/art"
+	"github.com/zcag/lirik/now"
 	"github.com/zcag/lirik/store"
 )
 
 const (
-	artKept    = 32
-	artTimeout = 20 * time.Second
-	artLimit   = 8 << 20
+	artKept     = 32
+	thumbsKnown = 512
+	thumbsKept  = 64
+	artTimeout  = 20 * time.Second
+	artLimit    = 8 << 20
 )
 
 type artState struct {
@@ -29,10 +32,74 @@ type artState struct {
 	color map[string]string
 	busy  map[string]bool
 	order []string
+	thumb thumbs
+}
+
+// thumbs are the covers of tracks lirik lists rather than plays (search
+// results, the queue): served from lirik like a session's, so a phone or a
+// TV that cannot reach the player's image host still shows them, but kept
+// apart, with no colour and no news to the pages, so a search does not
+// push the playing song's cover out or stir every page.
+type thumbs struct {
+	url   map[string]string
+	known []string
+	pic   map[string][]byte
+	kept  []string
 }
 
 func (a *artState) init() {
 	a.pic, a.color, a.busy = map[string][]byte{}, map[string]string{}, map[string]bool{}
+	a.thumb.url, a.thumb.pic = map[string]string{}, map[string][]byte{}
+}
+
+// listArt points the covers of tracks lirik lists at prefix (where covers
+// are served, followed by their id) and remembers their addresses, so Art
+// serves them; the newest thumbsKnown are kept.
+func (h *Hub) listArt(tracks []now.SearchTrack, prefix string) []now.SearchTrack {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	t := &h.art.thumb
+	for i := range tracks {
+		u := tracks[i].Art
+		if !strings.HasPrefix(u, "https://") && !strings.HasPrefix(u, "http://") {
+			continue
+		}
+		id := artID(u)
+		if _, ok := t.url[id]; !ok {
+			t.url[id] = u
+			t.known = append(t.known, id)
+			for len(t.known) > thumbsKnown {
+				delete(t.url, t.known[0])
+				delete(t.pic, t.known[0])
+				t.known = t.known[1:]
+			}
+		}
+		tracks[i].Art = prefix + id
+	}
+	return tracks
+}
+
+func (h *Hub) fetchThumb(ctx context.Context, id, u string) ([]byte, string, error) {
+	b, err := readArt(ctx, h.artHTTP(), u)
+	if err != nil {
+		return nil, "", err
+	}
+	mime := http.DetectContentType(b)
+	if !strings.HasPrefix(mime, "image/") {
+		return nil, "", fmt.Errorf("art: %s is not a picture", mime)
+	}
+	h.mu.Lock()
+	t := &h.art.thumb
+	if _, ok := t.pic[id]; !ok && t.url[id] != "" {
+		t.pic[id] = b
+		t.kept = append(t.kept, id)
+		for len(t.kept) > thumbsKept {
+			delete(t.pic, t.kept[0])
+			t.kept = t.kept[1:]
+		}
+	}
+	h.mu.Unlock()
+	return b, mime, nil
 }
 
 func artID(u string) string {
@@ -64,11 +131,15 @@ func (a *artState) want(h *Hub, u string) {
 	}()
 }
 
-// Art is the cover id names, of a track a session plays, fetched by lirik
-// so clients read it from their own origin.
+// Art is the cover id names, of a track a session plays or lirik listed,
+// fetched by lirik so clients read it from their own origin.
 func (h *Hub) Art(ctx context.Context, id string) ([]byte, string, error) {
 	h.mu.Lock()
 	b, ok := h.art.pic[id]
+	if !ok {
+		b, ok = h.art.thumb.pic[id]
+	}
+	listed := h.art.thumb.url[id]
 	var u string
 	for _, sessions := range h.held {
 		for _, s := range sessions {
@@ -81,10 +152,13 @@ func (h *Hub) Art(ctx context.Context, id string) ([]byte, string, error) {
 	if ok {
 		return b, http.DetectContentType(b), nil
 	}
-	if u == "" {
-		return nil, "", store.ErrNotFound
+	switch {
+	case u != "":
+		return h.fetchArt(ctx, id, u)
+	case listed != "":
+		return h.fetchThumb(ctx, id, listed)
 	}
-	return h.fetchArt(ctx, id, u)
+	return nil, "", store.ErrNotFound
 }
 
 func (h *Hub) fetchArt(ctx context.Context, id, u string) ([]byte, string, error) {

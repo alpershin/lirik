@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/zcag/lirik/art"
@@ -292,6 +293,15 @@ func (s *Server) routes() {
 	})
 	s.owner("DELETE /api/v1/share", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		return nil, s.Hub.StopShare(r.Context())
+	})
+	// The party screen's QR code: the public page's key (so guests skip its
+	// passcode) and lirik's public address, when it was given one.
+	s.owner("GET /api/v1/share/invite", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		k, err := s.Hub.ShareInvite(r.Context())
+		if err != nil {
+			return nil, err
+		}
+		return map[string]string{"key": k, "publicUrl": strings.TrimRight(s.Hub.PublicURL, "/")}, nil
 	})
 
 	s.owner("GET /api/v1/tokens", func(w http.ResponseWriter, r *http.Request) (any, error) { return s.Hub.Store.Tokens(r.Context()) })

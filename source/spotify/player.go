@@ -465,7 +465,8 @@ func (sp *Spotify) Search(ctx context.Context, query string, limit int) ([]now.S
 	if query == "" {
 		return []now.SearchTrack{}, nil
 	}
-	if limit <= 0 || limit > 20 {
+	// Spotify answers 400 to a limit over 10 for apps in development mode.
+	if limit <= 0 || limit > 10 {
 		limit = 10
 	}
 	q := url.Values{"q": {query}, "type": {"track"}, "limit": {strconv.Itoa(limit)}}

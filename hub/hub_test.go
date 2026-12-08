@@ -2,9 +2,13 @@ package hub
 
 import (
 	"context"
+	"errors"
 	"maps"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -110,5 +114,63 @@ func TestOwnLyricsWinAndCloseTheList(t *testing.T) {
 	}
 	if own := h.Own(); len(own) != 1 || own[0].Title != p.Track.Title {
 		t.Fatalf("own after drop %+v", own)
+	}
+}
+
+func TestShareInviteOpensThePageButNotItsControls(t *testing.T) {
+	h := start(t)
+	ctx := context.Background()
+	if _, err := h.ShareInvite(ctx); !errors.Is(err, ErrShareOff) {
+		t.Fatalf("invite while off: %v", err)
+	}
+	if _, err := h.SetShare(ctx, ShareRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	if k, err := h.ShareInvite(ctx); err != nil || k != "" {
+		t.Fatalf("invite without a passcode: %q %v", k, err)
+	}
+	pin, ctl := "1234", "9876"
+	if _, err := h.SetShare(ctx, ShareRequest{Passcode: &pin, ControlPasscode: &ctl}); err != nil {
+		t.Fatal(err)
+	}
+	k, err := h.ShareInvite(ctx)
+	if err != nil || k == "" {
+		t.Fatalf("invite: %q %v", k, err)
+	}
+	acc, err := h.ShareOpen(ctx, k, "")
+	if err != nil || acc.Controls {
+		t.Fatalf("open with the invite: %+v %v", acc, err)
+	}
+	if _, err := h.ShareOpen(ctx, "", ""); !errors.Is(err, ErrLocked) {
+		t.Fatalf("open without it: %v", err)
+	}
+}
+
+func TestListedCoversAreServedByLirikQuietly(t *testing.T) {
+	png := []byte("\x89PNG\r\n\x1a\n" + strings.Repeat("\x00", 32))
+	img := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write(png) }))
+	defer img.Close()
+	h := start(t)
+	h.ArtHTTP = img.Client()
+	ctx := context.Background()
+
+	tracks := h.listArt([]now.SearchTrack{{Title: "a", Art: img.URL + "/a.png"}, {Title: "b"}}, "/x/art/")
+	id, ok := strings.CutPrefix(tracks[0].Art, "/x/art/")
+	if !ok || tracks[1].Art != "" {
+		t.Fatalf("covers not pointed at lirik: %+v", tracks)
+	}
+	ch, unsub := h.Subscribe()
+	defer unsub()
+	b, mime, err := h.Art(ctx, id)
+	if err != nil || mime != "image/png" || len(b) != len(png) {
+		t.Fatalf("art %q %d %v", mime, len(b), err)
+	}
+	select {
+	case <-ch:
+		t.Fatal("a listed cover told the pages something changed")
+	case <-time.After(100 * time.Millisecond):
+	}
+	if _, _, err := h.Art(ctx, artID(img.URL+"/never-listed.png")); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("unlisted cover: %v", err)
 	}
 }

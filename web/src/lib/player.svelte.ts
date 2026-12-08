@@ -1,4 +1,5 @@
 import { playerApi, type MediaCommand, type Playing, type PlayerView } from './api'
+import { load, save } from './local'
 import { toastError } from './ui.svelte'
 
 // player holds what plays on every source as the server last said; skew is
@@ -9,6 +10,23 @@ export const player = $state({ sessions: [] as Playing[], skew: 0, loaded: false
 // A player says nothing for a moment between songs, so what played stays
 // up for EMPTY_GRACE before the page says nothing plays.
 const EMPTY_GRACE = 6000
+
+// lyricsDelay is how much later than the player reports this screen shows
+// the lyrics, in ms: what a Bluetooth speaker, a cast or a TV adds to the
+// sound on its way out. Kept per device, since each has its own.
+export const lyricsDelay = $state({ ms: load('player.lyricsDelay', 0) })
+export const DELAY_STEP = 100
+export const DELAY_MAX = 5000
+
+export function setLyricsDelay(ms: number) {
+  lyricsDelay.ms = Math.max(-DELAY_MAX, Math.min(DELAY_MAX, Math.round(ms / DELAY_STEP) * DELAY_STEP))
+  save('player.lyricsDelay', lyricsDelay.ms || undefined)
+}
+
+// sungAt is where the lyrics of s are at now: its position, less the delay.
+export function sungAt(s: Playing, now = Date.now()): number {
+  return positionOf(s, now) - lyricsDelay.ms
+}
 let emptying: ReturnType<typeof setTimeout> | undefined
 
 export function setPlayer(v: PlayerView) {

@@ -107,6 +107,21 @@ func (h *Hub) StopShare(ctx context.Context) error {
 	return nil
 }
 
+// ShareInvite is what the owner's party screen puts in its QR code so that
+// guests in the room skip the page's passcode: the key that opening it
+// gives, "" while it asks for none. ErrShareOff while the page is off. It
+// never gives the controls' key.
+func (h *Hub) ShareInvite(ctx context.Context) (string, error) {
+	sh, on, err := h.shared(ctx)
+	if err != nil {
+		return "", err
+	}
+	if !on {
+		return "", ErrShareOff
+	}
+	return sh.key(), nil
+}
+
 func (sh share) key() string        { return derive("view", sh.Hash) }
 func (sh share) controlKey() string { return derive("control", sh.Control) }
 

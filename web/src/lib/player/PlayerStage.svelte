@@ -8,6 +8,8 @@
   import Bars from './Bars.svelte'
   import Lyrics from './Lyrics.svelte'
   import LyricsFlag from './LyricsFlag.svelte'
+  import DelayControl from './DelayControl.svelte'
+  import TvOverlay, { type TvSetup } from './TvOverlay.svelte'
   import { artists, canDo, control, current, fmtTime, player, positionOf, ticking, togglePlay } from '../player.svelte'
   import { load, save } from '../local'
   const native = (window as { lirikNative?: { keepAwake?: (on: boolean) => void; openStage?: () => void } }).lirikNative
@@ -15,9 +17,16 @@
   // back is the way out (absent on the public page), actions more buttons
   // at the end of the header, empty what shows when nothing plays, flag how
   // to flag the lyrics (absent where that is not allowed), make how to ask
-  // for their translation and reading.
-  let { back, actions, empty, flag, make }: { back?: { href: string; go: () => void }; actions?: Snippet; empty: Snippet; flag?: FlagLyrics; make?: MakeExtras } =
-    $props()
+  // for their translation and reading, tv what the party screen needs
+  // (absent, there is none).
+  let {
+    back,
+    actions,
+    empty,
+    flag,
+    make,
+    tv,
+  }: { back?: { href: string; go: () => void }; actions?: Snippet; empty: Snippet; flag?: FlagLyrics; make?: MakeExtras; tv?: TvSetup } = $props()
 
   const s = $derived(current())
   let colors = $state<ArtColors>()
@@ -45,6 +54,41 @@
     else if (!focus && document.fullscreenElement) document.exitFullscreen?.().catch(() => {})
   }
   let volTimer: ReturnType<typeof setTimeout>
+
+  // The party screen (TV mode): the lyrics huge and centred for a room, what
+  // plays and what comes next along the bottom, a QR code for guests to
+  // order songs, the header out of sight until the mouse or a remote moves.
+  // ?tv=1 in the address turns it on (an app shortcut, a TV's bookmark),
+  // ?tv=0 off; otherwise the device remembers.
+  const tvParam = new URLSearchParams(location.search).get('tv')
+  const tvAsked = tvParam !== null ? tvParam !== '0' : load('player.tv', false)
+  if (tvParam !== null) save('player.tv', tvAsked || undefined)
+  let tvOn = $state(tvAsked)
+  let idle = $state(false)
+  function toggleTv() {
+    tvOn = !tvOn
+    save('player.tv', tvOn || undefined)
+    if (tvOn && !document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {})
+    else if (!tvOn && !focus && document.fullscreenElement) document.exitFullscreen?.().catch(() => {})
+  }
+  const IDLE_MS = 4000
+  $effect(() => {
+    if (!tvOn || !tv) return void (idle = false)
+    let t: ReturnType<typeof setTimeout>
+    const wake = () => {
+      idle = false
+      clearTimeout(t)
+      t = setTimeout(() => (idle = true), IDLE_MS)
+    }
+    wake()
+    const evs = ['pointermove', 'pointerdown', 'keydown', 'wheel'] as const
+    for (const ev of evs) window.addEventListener(ev, wake, { passive: true })
+    return () => {
+      clearTimeout(t)
+      for (const ev of evs) window.removeEventListener(ev, wake)
+    }
+  })
+  const party = $derived(!!tv && tvOn)
 
   const dur = $derived(s?.track.durationMs ?? 0)
   const shown = $derived(drag ?? pos)
@@ -111,7 +155,7 @@
   function onkey(e: KeyboardEvent) {
     const t = e.target as HTMLElement
     if (e.key === 'Escape' && back && !e.defaultPrevented && !t.closest('input, textarea, [contenteditable]')) return void back.go()
-    if (!s || e.metaKey || e.ctrlKey || e.altKey || t.closest('input, textarea, [contenteditable]')) return
+    if (!s || e.metaKey || e.ctrlKey || e.altKey || t.closest('input, textarea, [contenteditable], [role="dialog"]')) return
     if (e.key === ' ' && canDo(s, s.playing ? 'pause' : 'play')) {
       e.preventDefault()
       togglePlay(s)
@@ -126,7 +170,7 @@
 
 <svelte:window onkeydown={onkey} />
 
-<div class="stage" class:empty={!s} class:focus={focus && lyricsShown && view === 'lyrics'} class:car class:cover={view === 'cover' || !lyricsShown} style="--lyric-scale: {scale};{colors ? ` --art-base: ${colors.base}; --art-tint: ${colors.accent}` : ''}">
+<div class="stage" class:empty={!s} class:focus={(focus || party) && lyricsShown && view === 'lyrics'} class:tv={party} class:idle={party && idle} class:car class:cover={view === 'cover' || !lyricsShown} style="--lyric-scale: {scale};{colors ? ` --art-base: ${colors.base}; --art-tint: ${colors.accent}` : ''}">
   {#if s?.art}
     {#key s.art}
       <div class="backdrop" aria-hidden="true"><img src={s.art} alt="" /></div>
@@ -149,7 +193,7 @@
         {/each}
       </div>
     {/if}
-    {#if s && focus && lyricsShown && view === 'lyrics'}
+    {#if s && focus && !party && lyricsShown && view === 'lyrics'}
       <span class="mini">{s.track.title}{artists(s) ? ' · ' + artists(s) : ''}</span>
     {/if}
     {#if s && lyricsShown && view === 'lyrics'}
@@ -158,10 +202,11 @@
         <button class="ctl" aria-label="Smaller lyrics" disabled={scale === SCALES[0]} onclick={() => resize(-1)}><span class="aa small">A</span></button>
         <button class="ctl" aria-label="Larger lyrics" disabled={scale === SCALES[SCALES.length - 1]} onclick={() => resize(1)}><span class="aa">A</span></button>
       </div>
+      {#if s.lyrics?.synced}<DelayControl />{/if}
       {#if make && (player.extras || s.lyrics?.extras)}<LyricsExtras {s} />{/if}
-      <button class="ctl" aria-pressed={focus} aria-label={focus ? 'Show the controls' : 'Only the lyrics'} onclick={toggleFocus}><Icon name={focus ? 'shrink' : 'expand'} size={18} /></button>
+      {#if !party}<button class="ctl" aria-pressed={focus} aria-label={focus ? 'Show the controls' : 'Only the lyrics'} onclick={toggleFocus}><Icon name={focus ? 'shrink' : 'expand'} size={18} /></button>{/if}
     {/if}
-    {#if focus && s && canDo(s, s.playing ? 'pause' : 'play') && lyricsShown && view === 'lyrics'}
+    {#if (focus || party) && s && canDo(s, s.playing ? 'pause' : 'play') && lyricsShown && view === 'lyrics'}
       <button class="ctl" aria-label={s.playing ? 'Pause' : 'Play'} onclick={() => togglePlay(s)}><Icon name={s.playing ? 'pause' : 'play'} size={18} fill stroke={0} /></button>
     {/if}
     {#if s && flag && !['ad', 'talk'].includes(s.track.kind ?? '')}
@@ -171,6 +216,9 @@
       <button class="ctl toggle" aria-pressed={view === 'lyrics'} aria-label={view === 'lyrics' ? 'Show the cover' : 'Show the lyrics'} onclick={() => (view = view === 'lyrics' ? 'cover' : 'lyrics')}>
         <Icon name={view === 'lyrics' ? 'image' : 'quote'} size={18} />
       </button>
+    {/if}
+    {#if tv}
+      <button class="ctl" class:on={party} aria-pressed={party} aria-label={party ? 'Выйти из караоке-экрана' : 'Караоке-экран для ТВ'} title={party ? 'Выйти из караоке-экрана' : 'Караоке-экран для ТВ: крупный текст, «Далее» и QR-код для гостей'} onclick={toggleTv}><Icon name="mic" size={18} /></button>
     {/if}
     {#if s && native?.openStage}
       <button class="ctl" aria-label="Full screen stage" title="Full screen stage" onclick={() => native?.openStage?.()}><Icon name="monitor" size={18} /></button>
@@ -248,7 +296,7 @@
 
     {#if lyricsShown}
       <section class="words" aria-label="Lyrics">
-        <Lyrics {s} big={car} {scale} />
+        <Lyrics {s} big={car || party} {scale} />
       </section>
     {/if}
   {:else}
@@ -258,6 +306,7 @@
       {@render empty()}
     </div>
   {/if}
+  {#if party && tv}<TvOverlay setup={tv} />{/if}
 </div>
 
 <style>
@@ -802,6 +851,41 @@
       grid-row: 2;
       width: min(420px, 100%);
     }
+  }
+  .stage.tv {
+    --fs-lyric: clamp(30px, 4.3vw, 128px);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    padding: calc(8px + var(--safe-t)) 4vw 3vh;
+  }
+  .tv .top {
+    transition: opacity var(--dur-5) var(--ease);
+  }
+  .tv.idle {
+    cursor: none;
+  }
+  .tv.idle .top {
+    opacity: 0;
+    pointer-events: none;
+  }
+  .tv .words {
+    grid-row: 2;
+    max-width: none;
+    width: min(1600px, 100%);
+  }
+  .tv .words :global(.line) {
+    text-align: center;
+    transform-origin: center;
+  }
+  .tv .words :global(:is(.rest, .intro, .breath)) {
+    text-align: center;
+  }
+  .tv .deck,
+  .tv .none {
+    grid-row: 2;
+    align-self: center;
+  }
+  .tv :global(.tv-bar) {
+    grid-row: 3;
   }
   @media (prefers-reduced-motion: reduce) {
     .backdrop img {

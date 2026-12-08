@@ -93,12 +93,12 @@ func (s *Server) publicRoutes() {
 	})
 	s.open("GET "+PublicPath+"/search", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		q := r.URL.Query()
-		tracks, err := s.Hub.SharedSearch(r.Context(), q.Get("k"), q.Get("c"), q.Get("q"), int(queryInt(r, "limit")))
+		tracks, err := s.Hub.SharedSearch(r.Context(), q.Get("k"), q.Get("c"), q.Get("q"), int(queryInt(r, "limit")), PublicPath+"/art/")
 		return map[string]any{"tracks": tracks}, err
 	})
 	s.open("GET "+PublicPath+"/queue", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		q := r.URL.Query()
-		tracks, err := s.Hub.SharedQueue(r.Context(), q.Get("k"), q.Get("c"))
+		tracks, err := s.Hub.SharedQueue(r.Context(), q.Get("k"), q.Get("c"), PublicPath+"/art/")
 		return map[string]any{"tracks": tracks}, err
 	})
 	s.open("POST "+PublicPath+"/queue", func(w http.ResponseWriter, r *http.Request) (any, error) {
@@ -182,8 +182,16 @@ func (s *Server) webRoutes() {
 			st, _ := f.Stat()
 			f.Close()
 			if !st.IsDir() {
-				if strings.HasPrefix(name, "assets/") {
+				switch {
+				case strings.HasPrefix(name, "assets/"):
 					w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+				case strings.HasSuffix(name, ".webmanifest"):
+					w.Header().Set("Content-Type", "application/manifest+json")
+					w.Header().Set("Cache-Control", "no-cache")
+				case name == "sw.js" || strings.HasSuffix(name, ".html"):
+					// The service worker and the pages must be checked each
+					// time, or an old app outlives the binary that served it.
+					w.Header().Set("Cache-Control", "no-cache")
 				}
 				http.ServeFileFS(w, r, s.Web, name)
 				return

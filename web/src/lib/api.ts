@@ -306,10 +306,19 @@ export const api = {
   extrasSongs: () => req<{ songs: ExtrasSong[] }>('GET', '/api/v1/lyrics/extras'),
   extras: (key: string) => req<ExtrasMade>('GET', `/api/v1/lyrics/extras/${key}`),
   dropExtras: (key: string) => req<void>('DELETE', `/api/v1/lyrics/extras/${key}`),
+  setLyrics: (g: { session?: string; title: string; artist?: string; album?: string; durationMs?: number; text: string; source?: string; note?: string }) =>
+    req<{ lyrics: Lyrics }>('PUT', '/api/v1/lyrics', g),
   dropOwn: (s: OwnSong) => req<void>('DELETE', '/api/v1/lyrics', { title: s.title, artist: s.artist, durationMs: s.durationMs }),
   tokens: () => req<Token[]>('GET', '/api/v1/tokens'),
   newToken: (name: string) => req<{ token: string }>('POST', '/api/v1/tokens', { name }),
   removeToken: (id: number) => req<void>('DELETE', `/api/v1/tokens/${id}`),
+}
+
+// keyedArt makes the covers lirik serves the public page carry its keys,
+// since an image is fetched without the page's script.
+const keyedArt = (tracks: SearchTrack[], k: string, c: string) => {
+  const keys = q({ k, c })
+  return keys ? tracks.map((t) => (t.art?.startsWith(NOW_PLAYING + '/art/') ? { ...t, art: t.art + keys } : t)) : tracks
 }
 
 export const playerApi = {
@@ -319,20 +328,21 @@ export const playerApi = {
   share: () => req<PlayerShare>('GET', '/api/v1/share'),
   setShare: (r: { passcode?: string; controlPasscode?: string }) => req<PlayerShare>('PUT', '/api/v1/share', r),
   stopShare: () => req<void>('DELETE', '/api/v1/share'),
+  invite: () => req<{ key: string; publicUrl: string }>('GET', '/api/v1/share/invite'),
   unlockShared: (passcode: string) => req<{ key: string; control?: string }>('POST', `${NOW_PLAYING}/unlock`, { passcode }),
   controlShared: (control: string, c: MediaCommand) => req<void>('POST', `${NOW_PLAYING}/control`, { control, ...c }),
   flag: ((session, f) => (f ? req<void>('POST', '/api/v1/lyrics/list', { session, ...f }) : req<void>('DELETE', '/api/v1/lyrics/list', { session }))) as FlagLyrics,
   makeExtras: ((session) => req<void>('POST', '/api/v1/lyrics/extras', { session })) as MakeExtras,
   makeExtrasShared: (k: string, c: string): MakeExtras => () => req<void>('POST', `${NOW_PLAYING}/extras`, { k, c }),
   flagShared: (control: string): FlagLyrics => (_, f) => req<void>('POST', `${NOW_PLAYING}/flag`, f ? { control, ...f } : { control, clear: true }),
-  search: (query: string, limit = 12) => req<{ tracks: SearchTrack[] }>('GET', '/api/v1/player/search' + q({ q: query, limit: String(limit) })).then((r) => r.tracks),
+  search: (query: string, limit = 10) => req<{ tracks: SearchTrack[] }>('GET', '/api/v1/player/search' + q({ q: query, limit: String(limit) })).then((r) => r.tracks),
   queue: () => req<{ tracks: SearchTrack[] }>('GET', '/api/v1/player/queue').then((r) => r.tracks),
   enqueue: (uri: string) => req<void>('POST', '/api/v1/player/queue', { uri }),
   webToken: () => req<{ token: string; expires: string }>('GET', '/api/v1/player/web-token'),
   transfer: (deviceId: string, play = true) => req<void>('POST', '/api/v1/player/transfer', { deviceId, play }),
-  searchShared: (k: string, c: string) => (query: string, limit = 12) =>
-    req<{ tracks: SearchTrack[] }>('GET', `${NOW_PLAYING}/search` + q({ k, c, q: query, limit: String(limit) })).then((r) => r.tracks),
+  searchShared: (k: string, c: string) => (query: string, limit = 10) =>
+    req<{ tracks: SearchTrack[] }>('GET', `${NOW_PLAYING}/search` + q({ k, c, q: query, limit: String(limit) })).then((r) => keyedArt(r.tracks, k, c)),
   queueShared: (k: string, c: string) => () =>
-    req<{ tracks: SearchTrack[] }>('GET', `${NOW_PLAYING}/queue` + q({ k, c })).then((r) => r.tracks),
+    req<{ tracks: SearchTrack[] }>('GET', `${NOW_PLAYING}/queue` + q({ k, c })).then((r) => keyedArt(r.tracks, k, c)),
   enqueueShared: (k: string, c: string) => (uri: string) => req<void>('POST', `${NOW_PLAYING}/queue`, { k, c, uri }),
 }

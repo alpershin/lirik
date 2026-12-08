@@ -175,6 +175,11 @@ Any player of your own reports to a **Report hook** source. Post to its path wit
 `control`. `POST /nowplaying/extras` `{"k", "c"}` makes the [extras](#extras) of the song the page shows. The owner turns it on with `PUT /api/v1/share` `{"passcode": "...", "controlPasscode": "..."}` (`""` for none) and
 off with `DELETE /api/v1/share`.
 
+`GET /api/v1/share/invite` gives the party screen what its QR code needs: `{"key", "publicUrl"}`, the key that opening the page
+gives (`""` while it asks for no passcode, never the controls' key) and `--public-url`. The QR code opens
+`/nowplaying?order=1#k=KEY`: the page keeps the key as if its passcode had been entered, takes it out of the address, and opens the
+song search. 404 while the page is off.
+
 ## MCP
 
 `/mcp` is a streamable HTTP MCP server, with a token like the rest. Tools: `now_playing`, `lyrics_list`, `get_lyrics`,

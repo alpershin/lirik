@@ -2,6 +2,7 @@
   import { api, type OwnSong } from '../lib/api'
   import Icon from '../lib/common/Icon.svelte'
   import Modal from '../lib/common/Modal.svelte'
+  import LrcStudio from '../lib/player/LrcStudio.svelte'
   import { fmtTime } from '../lib/player.svelte'
   import { go, href, router } from '../lib/router.svelte'
   import { toast, toastError } from '../lib/ui.svelte'
@@ -41,6 +42,12 @@
     }
   }
 
+  let editing = $state<OwnSong>()
+  function edit(s: OwnSong) {
+    editing = s
+    go('own')
+  }
+
   const when = (s?: string) => (s ? new Date(s).toLocaleString(undefined, { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '')
   const host = (u: string) => {
     try {
@@ -57,7 +64,7 @@
 </header>
 <p class="muted lede">
   Lyrics given for a song (<code>PUT /api/v1/lyrics</code>), by hand or by your agents. They win over the player's and a lookup wherever the
-  same recording plays.
+  same recording plays. Добавить текст и расставить тайминги для песни, которая играет, — кнопка <Icon name="edit" size={13} /> LRC Studio на плеере.
 </p>
 
 <label class="find">
@@ -119,10 +126,20 @@
         {/each}
       </ol>
       <div class="actions">
+        <button class="btn" onclick={() => edit(s)}><Icon name="edit" size={14} />Изменить в LRC Studio</button>
         <button class="btn danger" onclick={() => drop(s)}>Drop these lyrics</button>
       </div>
     </div>
   </Modal>
+{/if}
+
+{#if editing}
+  <LrcStudio
+    song={{ title: editing.title, artist: editing.artist, album: editing.album, durationMs: editing.durationMs }}
+    lyrics={editing.lyrics}
+    onclose={() => (editing = undefined)}
+    onsaved={reload}
+  />
 {/if}
 
 <style>
@@ -283,5 +300,11 @@
   .actions {
     display: flex;
     justify-content: flex-end;
+    gap: 8px;
+  }
+  .actions .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
   }
 </style>

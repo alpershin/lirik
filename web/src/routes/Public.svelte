@@ -5,12 +5,22 @@
   import PlayerStage from '../lib/player/PlayerStage.svelte'
   import QueueDrawer from '../lib/player/QueueDrawer.svelte'
   import { load, save } from '../lib/local'
-  import { controlThrough, setPlayer } from '../lib/player.svelte'
+  import { controlThrough, player, setPlayer } from '../lib/player.svelte'
+  import { guestLink, type TvSetup } from '../lib/player/TvOverlay.svelte'
 
   const first: PlayerPage = { state: 'off' }
 
   const keyName = 'player.share'
   const controlName = 'player.control'
+  // A QR code from the party screen carries the page's key after #k=, so
+  // guests in the room skip its PIN; it is kept like an entered one and
+  // taken out of the address. ?order=1 opens the song search at once.
+  const invited = new URLSearchParams(location.hash.slice(1)).get('k')
+  if (invited) {
+    save(keyName, invited)
+    history.replaceState(null, '', location.pathname + location.search)
+  }
+  const ordering = new URLSearchParams(location.search).get('order') === '1'
   let key = $state<string>(load(keyName, ''))
   let control = $state<string>(load(controlName, ''))
   let phase = $state<PlayerPage['state']>(untrack(() => first.state))
@@ -21,6 +31,11 @@
   let busy = $state(false)
 
   controlThrough((_, c) => playerApi.controlShared(control, c))
+
+  const tv: TvSetup = {
+    queue: () => (player.queue ? playerApi.queueShared(key, control)() : Promise.resolve([])),
+    link: async () => guestLink(undefined, key),
+  }
 
   // withKey makes the art addresses carry the keys, since an image is
   // fetched without the page's script.
@@ -121,9 +136,9 @@
 {/snippet}
 
 {#if phase === 'open' || (phase === 'locked' && (key || control))}
-  <PlayerStage flag={controls === 'on' ? playerApi.flagShared(control) : undefined} make={playerApi.makeExtrasShared(key, control)}>
+  <PlayerStage flag={controls === 'on' ? playerApi.flagShared(control) : undefined} make={playerApi.makeExtrasShared(key, control)} {tv}>
     {#snippet actions()}
-      <QueueDrawer search={playerApi.searchShared(key, control)} queue={playerApi.queueShared(key, control)} enqueue={playerApi.enqueueShared(key, control)} />
+      <QueueDrawer startOpen={ordering} search={playerApi.searchShared(key, control)} queue={playerApi.queueShared(key, control)} enqueue={playerApi.enqueueShared(key, control)} />
       {#if controls === 'on'}
         <button class="ctl" aria-label="Lock the controls" title="Lock the controls" onclick={forget}><Icon name="lock" size={18} /></button>
       {:else if controls === 'ask'}
