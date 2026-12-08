@@ -70,7 +70,31 @@
   })
   onDestroy(() => {
     stop()
+    stopPlain()
     cancelAnimationFrame(tween)
+  })
+
+  // Lyrics with no times, read from a distance (car style, the party's
+  // screen), scroll along with the song: where it is in its length is
+  // roughly where it is in its words, after an intro and before an outro.
+  // Scrolling by hand holds it for a moment, as with synced lyrics.
+  let plainBox = $state<HTMLElement>()
+  let plainHold = 0
+  const stopPlain = ticking((now) => {
+    const box = plainBox
+    const dur = s.track.durationMs ?? 0
+    if (!big || !box || !dur || lyrics?.synced || now < plainHold) return
+    const k = Math.max(0, Math.min(1, (sungAt(s, now) - dur * 0.07) / (dur * 0.86)))
+    box.scrollTop = k * (box.scrollHeight - box.clientHeight)
+  })
+  $effect(() => {
+    const box = plainBox
+    if (!box) return
+    const hold = () => (plainHold = Date.now() + HOLD)
+    for (const ev of ['wheel', 'touchstart'] as const) box.addEventListener(ev, hold, { passive: true })
+    return () => {
+      for (const ev of ['wheel', 'touchstart'] as const) box.removeEventListener(ev, hold)
+    }
   })
 
   $effect(() => {
@@ -158,12 +182,14 @@
   </div>
   {#if held}<button class="back" onclick={() => ((holdUntil = 0), follow(active))}>Back to the song</button>{/if}
 {:else if lyrics?.lines.length}
-  <div class="scroller plain" role="region" aria-label="Lyrics">
-    <p class="note">These lyrics are not synced to the song</p>
+  <div class="scroller plain" class:big bind:this={plainBox} role="region" aria-label="Lyrics">
+    {#if big}<div class="pad top"></div>{/if}
+    <p class="note">{big ? 'Текст без таймингов: прокручивается по ходу песни' : 'These lyrics are not synced to the song'}</p>
     {#each lyrics.lines as l, i (i)}
       <p class="pline">{l.text || ' '}</p>
       {#each subs(l, true) as x (x.kind)}<p class="sub {x.kind}">{x.text}</p>{/each}
     {/each}
+    {#if big}<div class="pad bottom"></div>{/if}
   </div>
 {:else if s.lyricsState === 'looking'}
   <div class="state looking" aria-label="Looking for lyrics">
@@ -348,6 +374,15 @@
     font-weight: 650;
     line-height: 1.35;
     color: color-mix(in oklab, var(--on-media) 82%, transparent);
+  }
+  .plain.big {
+    padding: 0;
+    mask-image: linear-gradient(to bottom, transparent 0, var(--on-media) 18%, var(--on-media) 78%, transparent 100%);
+  }
+  .plain.big .pline {
+    font-size: calc(var(--fs-lyric) * 0.62 * var(--lyric-scale, 1));
+    font-weight: 720;
+    line-height: 1.25;
   }
   .state {
     height: 100%;

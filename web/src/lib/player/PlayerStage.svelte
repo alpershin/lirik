@@ -89,6 +89,16 @@
     }
   })
   const party = $derived(!!tv && tvOn)
+  const tvStatus = (x: Playing) =>
+    x.track.kind === 'ad'
+      ? 'Реклама'
+      : x.track.kind === 'talk' || x.track.kind === 'episode'
+        ? 'Здесь не поют'
+        : x.lyricsState === 'looking'
+          ? 'Ищем текст…'
+          : lyricsShown
+            ? ''
+            : 'Текста для этой песни пока нет — поём по памяти'
 
   const dur = $derived(s?.track.durationMs ?? 0)
   const shown = $derived(drag ?? pos)
@@ -206,8 +216,11 @@
       {#if make && (player.extras || s.lyrics?.extras)}<LyricsExtras {s} />{/if}
       {#if !party}<button class="ctl" aria-pressed={focus} aria-label={focus ? 'Show the controls' : 'Only the lyrics'} onclick={toggleFocus}><Icon name={focus ? 'shrink' : 'expand'} size={18} /></button>{/if}
     {/if}
-    {#if (focus || party) && s && canDo(s, s.playing ? 'pause' : 'play') && lyricsShown && view === 'lyrics'}
+    {#if (focus || party) && s && canDo(s, s.playing ? 'pause' : 'play') && (party || (lyricsShown && view === 'lyrics'))}
       <button class="ctl" aria-label={s.playing ? 'Pause' : 'Play'} onclick={() => togglePlay(s)}><Icon name={s.playing ? 'pause' : 'play'} size={18} fill stroke={0} /></button>
+    {/if}
+    {#if party && s && canDo(s, 'next')}
+      <button class="ctl" aria-label="Следующий трек" title="Следующий трек" onclick={() => control(s, { op: 'next' })}><Icon name="skipNext" size={18} fill stroke={0} /></button>
     {/if}
     {#if s && flag && !['ad', 'talk'].includes(s.track.kind ?? '')}
       <LyricsFlag {s} send={flag} />
@@ -226,7 +239,16 @@
     {@render actions?.()}
   </header>
 
-  {#if s}
+  {#if s && party && (!lyricsShown || view === 'cover')}
+    <!-- The party's screen with nothing to sing along to: the song, big
+         and calm, never the whole player (it does not fit above the bar). -->
+    <section class="tv-none" aria-label="Сейчас играет">
+      <div class="tv-art">{#if s.art}<img src={s.art} alt="" />{:else}<Icon name="music" size={48} />{/if}</div>
+      <h1 class="tv-title">{s.track.title}</h1>
+      {#if artists(s)}<p class="tv-artist">{artists(s)}</p>{/if}
+      {#if tvStatus(s)}<p class="tv-status">{tvStatus(s)}</p>{/if}
+    </section>
+  {:else if s}
     <section class="deck" aria-label="Player">
       <div class="art">
         {#if s.art}<img src={s.art} alt="Cover of {s.track.album || s.track.title}" />{:else}<Icon name="music" size={32} />{/if}
@@ -886,6 +908,61 @@
   }
   .tv :global(.tv-bar) {
     grid-row: 3;
+  }
+  .tv .words :global(.pline),
+  .tv .words :global(.plain .note) {
+    text-align: center;
+  }
+  .tv-none {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    align-self: center;
+    justify-self: center;
+    display: grid;
+    justify-items: center;
+    gap: 1.2vh;
+    min-height: 0;
+    max-width: min(1100px, 90vw);
+    text-align: center;
+    animation: fade-in var(--dur-5) var(--ease);
+  }
+  .tv-art {
+    width: min(40vh, 460px);
+    aspect-ratio: 1;
+    display: grid;
+    place-items: center;
+    margin-bottom: 1.5vh;
+    border-radius: var(--radius-l);
+    overflow: hidden;
+    background: color-mix(in oklab, var(--on-media) 8%, transparent);
+    box-shadow: var(--shadow-pop);
+  }
+  .tv-art img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .tv-title {
+    margin: 0;
+    font-size: clamp(28px, 3.6vw, 80px);
+    font-weight: 760;
+    letter-spacing: -0.02em;
+    line-height: 1.1;
+  }
+  .tv-artist {
+    margin: 0;
+    font-size: clamp(18px, 1.9vw, 40px);
+    font-weight: 560;
+    color: color-mix(in oklab, var(--on-media) 78%, transparent);
+  }
+  .tv-status {
+    margin: 1vh 0 0;
+    padding: 0.5em 1.1em;
+    border-radius: var(--radius-pill);
+    font-size: clamp(14px, 1.35vw, 28px);
+    font-weight: 600;
+    color: color-mix(in oklab, var(--on-media) 80%, transparent);
+    background: color-mix(in oklab, var(--on-media) 10%, transparent);
   }
   @media (prefers-reduced-motion: reduce) {
     .backdrop img {
