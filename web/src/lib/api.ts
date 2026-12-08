@@ -160,6 +160,7 @@ export interface PlayerShare {
   on: boolean
   passcode: boolean
   controls: boolean
+  screen: boolean
 }
 
 // PlayerPage is what that page gets: the player when open, else that it
@@ -326,7 +327,7 @@ export const playerApi = {
   refresh: () => req<void>('POST', '/api/v1/player/refresh', {}),
   control: (session: string, c: MediaCommand) => req<void>('POST', '/api/v1/player/control', { session, ...c }),
   share: () => req<PlayerShare>('GET', '/api/v1/share'),
-  setShare: (r: { passcode?: string; controlPasscode?: string }) => req<PlayerShare>('PUT', '/api/v1/share', r),
+  setShare: (r: { passcode?: string; controlPasscode?: string; screenPasscode?: string }) => req<PlayerShare>('PUT', '/api/v1/share', r),
   stopShare: () => req<void>('DELETE', '/api/v1/share'),
   invite: () => req<{ key: string; publicUrl: string }>('GET', '/api/v1/share/invite'),
   unlockShared: (passcode: string) => req<{ key: string; control?: string }>('POST', `${NOW_PLAYING}/unlock`, { passcode }),
@@ -344,5 +345,7 @@ export const playerApi = {
     req<{ tracks: SearchTrack[] }>('GET', `${NOW_PLAYING}/search` + q({ k, c, q: query, limit: String(limit) })).then((r) => keyedArt(r.tracks, k, c)),
   queueShared: (k: string, c: string) => () =>
     req<{ tracks: SearchTrack[] }>('GET', `${NOW_PLAYING}/queue` + q({ k, c })).then((r) => keyedArt(r.tracks, k, c)),
+  webTokenShared: (c: string) => req<{ token: string; expires: string }>('POST', `${NOW_PLAYING}/web-token`, { c }),
+  transferShared: (c: string, deviceId: string, play = true) => req<void>('POST', `${NOW_PLAYING}/transfer`, { c, deviceId, play }),
   enqueueShared: (k: string, c: string) => (uri: string) => req<void>('POST', `${NOW_PLAYING}/queue`, { k, c, uri }),
 }

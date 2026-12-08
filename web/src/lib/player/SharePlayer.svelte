@@ -9,6 +9,7 @@
   let share = $state<PlayerShare>()
   let pin = $state('')
   let ctlPin = $state('')
+  let scrPin = $state('')
   let busy = $state(false)
 
   const link = $derived(share ? location.origin + NOW_PLAYING : '')
@@ -23,7 +24,7 @@
     try {
       await f()
       share = await playerApi.share()
-      pin = ctlPin = ''
+      pin = ctlPin = scrPin = ''
       toast(done)
     } catch (e) {
       toastError(e, "Couldn't change the page")
@@ -61,6 +62,14 @@
               <input id="ps-ctl" class="field" type="password" inputmode="numeric" autocomplete="new-password" minlength="4" maxlength="12" placeholder="4 to 12 characters" bind:value={ctlPin} />
               <button class="btn" disabled={busy || ctlPin.length < 4}>Set</button>
               {#if share.controls}<button type="button" class="btn" disabled={busy} onclick={() => run(() => playerApi.setShare({ controlPasscode: '' }), 'No controls now')}>Remove</button>{/if}
+            </div>
+          </form>
+          <form class="pin" aria-label="Screen PIN" onsubmit={(e) => (e.preventDefault(), run(() => playerApi.setShare({ screenPasscode: scrPin }), 'PIN экрана задан'))}>
+            <label for="ps-scr">{share.screen ? 'Экран открывается своим PIN. Задать другой:' : 'PIN экрана (опционально): для ТВ на вечеринке — управление и звук Spotify прямо на этой странице. Введи его на ТВ (кнопка с ключом) и не давай гостям.'}</label>
+            <div class="row">
+              <input id="ps-scr" class="field" type="password" inputmode="numeric" autocomplete="new-password" minlength="4" maxlength="12" placeholder="4 to 12 characters" bind:value={scrPin} />
+              <button class="btn" disabled={busy || scrPin.length < 4}>Set</button>
+              {#if share.screen}<button type="button" class="btn" disabled={busy} onclick={() => run(() => playerApi.setShare({ screenPasscode: '' }), 'Экрана больше нет')}>Remove</button>{/if}
             </div>
           </form>
           <button class="btn danger end" disabled={busy} onclick={() => run(() => playerApi.stopShare(), 'The page is off')}><Icon name="x" size={14} />Turn off</button>

@@ -180,6 +180,12 @@ gives (`""` while it asks for no passcode, never the controls' key) and `--publi
 `/nowplaying?order=1#k=KEY`: the page keeps the key as if its passcode had been entered, takes it out of the address, and opens the
 song search. 404 while the page is off.
 
+The page can also have a screen's PIN (`"screenPasscode"` in `PUT /api/v1/share`), for the party's TV: unlocking with it gives
+`control` like the controls' PIN does, and that key also lets the page play Spotify in its own browser:
+`POST /nowplaying/web-token` `{"c"}` gives the Web Playback SDK its token and `POST /nowplaying/transfer`
+`{"c", "deviceId", "play"}` moves the playback there. The page's view says `webPlay` only to a page holding it; the view's and
+the controls' PINs never get a token (403).
+
 ## MCP
 
 `/mcp` is a streamable HTTP MCP server, with a token like the rest. Tools: `now_playing`, `lyrics_list`, `get_lyrics`,

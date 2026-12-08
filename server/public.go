@@ -29,7 +29,7 @@ func (s *Server) page(ctx context.Context, key, control string) page {
 	p := page{State: "off"}
 	switch {
 	case err == nil:
-		v := s.Hub.SharedView(PublicPath+"/art/", acc.Controls)
+		v := s.Hub.SharedView(PublicPath+"/art/", acc)
 		p.State, p.View = "open", &v
 	case errors.Is(err, hub.ErrLocked):
 		p.State = "locked"
@@ -112,6 +112,33 @@ func (s *Server) publicRoutes() {
 		}
 		ip, _ := s.client(r)
 		return nil, s.Hub.SharedEnqueue(r.Context(), req.Key, req.Control, req.URI, ip.String())
+	})
+	// The party's screen plays Spotify itself: its token and moving the
+	// playback to it, for a page holding the screen's key only.
+	s.open("POST "+PublicPath+"/web-token", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		var req struct {
+			Control string `json:"c"`
+		}
+		if err := decode(r, &req); err != nil {
+			return nil, err
+		}
+		tok, exp, err := s.Hub.SharedWebToken(r.Context(), req.Control)
+		if err != nil {
+			return nil, err
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		return map[string]any{"token": tok, "expires": exp}, nil
+	})
+	s.open("POST "+PublicPath+"/transfer", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		var req struct {
+			Control  string `json:"c"`
+			DeviceID string `json:"deviceId"`
+			Play     bool   `json:"play"`
+		}
+		if err := decode(r, &req); err != nil {
+			return nil, err
+		}
+		return nil, s.Hub.SharedTransfer(r.Context(), req.Control, req.DeviceID, req.Play)
 	})
 	s.mux.HandleFunc("GET "+PublicPath+"/live", s.publicLive)
 	s.mux.HandleFunc("GET "+PublicPath+"/art/{id}", func(w http.ResponseWriter, r *http.Request) {

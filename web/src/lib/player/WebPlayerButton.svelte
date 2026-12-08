@@ -5,6 +5,13 @@
   import { player } from '../player.svelte'
   import { toastError } from '../ui.svelte'
 
+  // token and transfer are the owner's by default; the party's screen on
+  // the public page gives its own, behind the screen's PIN.
+  let {
+    token = playerApi.webToken,
+    transfer = playerApi.transfer,
+  }: { token?: () => Promise<{ token: string }>; transfer?: (deviceId: string, play: boolean) => Promise<void> } = $props()
+
   interface SpotifyPlayer {
     connect(): Promise<boolean>
     disconnect(): void
@@ -61,14 +68,13 @@
     status = 'connecting'
     try {
       // Verify the server can mint a streaming token before loading the SDK.
-      await playerApi.webToken()
+      await token()
       const sdk = await loadSDK()
       const p = new sdk.Player({
         name: 'lirik Karaoke',
         volume: 0.85,
         getOAuthToken: (cb) => {
-          playerApi
-            .webToken()
+          token()
             .then((r) => cb(r.token))
             .catch((e) => {
               toastError(e, 'Не удалось получить токен Spotify')
@@ -80,7 +86,7 @@
         status = 'ready'
         if (device_id) {
           try {
-            await playerApi.transfer(device_id, true)
+            await transfer(device_id, true)
           } catch (e) {
             toastError(e, 'Плеер готов, выбери «lirik Karaoke» в Spotify Connect')
           }

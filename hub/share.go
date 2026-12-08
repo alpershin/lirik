@@ -28,10 +28,13 @@ var (
 )
 
 // share is the public page while it is on: the bcrypt hashes of the
-// passcode it asks for and of the one that opens its controls, each if any.
+// passcode it asks for, of the one that opens its controls, and of the
+// screen's (the controls and Spotify playing in that browser, for the
+// party's TV), each if any.
 type share struct {
 	Hash    string `json:"hash,omitempty"`
 	Control string `json:"control,omitempty"`
+	Screen  string `json:"screen,omitempty"`
 }
 
 type shareState struct {
@@ -44,14 +47,16 @@ type ShareInfo struct {
 	On       bool `json:"on"`
 	Passcode bool `json:"passcode"`
 	Controls bool `json:"controls"`
+	Screen   bool `json:"screen"`
 }
 
 // ShareRequest turns the page on. Passcode, when given, replaces the one
 // it asks for ("" asks for none); ControlPasscode the one that opens its
-// controls ("" gives it none).
+// controls ("" gives it none); ScreenPasscode the screen's.
 type ShareRequest struct {
 	Passcode        *string `json:"passcode,omitempty"`
 	ControlPasscode *string `json:"controlPasscode,omitempty"`
+	ScreenPasscode  *string `json:"screenPasscode,omitempty"`
 }
 
 func (h *Hub) shared(ctx context.Context) (share, bool, error) {
@@ -65,7 +70,7 @@ func (h *Hub) shared(ctx context.Context) (share, bool, error) {
 
 func (h *Hub) Share(ctx context.Context) (ShareInfo, error) {
 	sh, on, err := h.shared(ctx)
-	return ShareInfo{On: on, Passcode: sh.Hash != "", Controls: sh.Control != ""}, err
+	return ShareInfo{On: on, Passcode: sh.Hash != "", Controls: sh.Control != "", Screen: sh.Screen != ""}, err
 }
 
 func (h *Hub) SetShare(ctx context.Context, req ShareRequest) (ShareInfo, error) {
@@ -89,6 +94,9 @@ func (h *Hub) SetShare(ctx context.Context, req ShareRequest) (ShareInfo, error)
 		return ShareInfo{}, err
 	}
 	if err := set(&sh.Control, req.ControlPasscode); err != nil {
+		return ShareInfo{}, err
+	}
+	if err := set(&sh.Screen, req.ScreenPasscode); err != nil {
 		return ShareInfo{}, err
 	}
 	b, _ := json.Marshal(sh)
@@ -124,6 +132,7 @@ func (h *Hub) ShareInvite(ctx context.Context) (string, error) {
 
 func (sh share) key() string        { return derive("view", sh.Hash) }
 func (sh share) controlKey() string { return derive("control", sh.Control) }
+func (sh share) screenKey() string  { return derive("screen", sh.Screen) }
 
 func derive(kind, hash string) string {
 	if hash == "" {
@@ -136,9 +145,11 @@ func derive(kind, hash string) string {
 func same(a, b string) bool { return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1 }
 
 // Access is what a public page may do: Controls when it holds the
-// controls' key, ControlPIN when the page has controls at all.
+// controls' key or the screen's, Screen when the screen's (Spotify may play
+// in that browser), ControlPIN when the page has a PIN for either.
 type Access struct {
 	Controls   bool `json:"controls"`
+	Screen     bool `json:"screen"`
 	ControlPIN bool `json:"controlPin"`
 }
 
@@ -153,8 +164,9 @@ func (h *Hub) ShareOpen(ctx context.Context, key, control string) (Access, error
 	if !on {
 		return Access{}, ErrShareOff
 	}
-	acc := Access{ControlPIN: sh.Control != ""}
-	acc.Controls = acc.ControlPIN && same(control, sh.controlKey())
+	acc := Access{ControlPIN: sh.Control != "" || sh.Screen != ""}
+	acc.Screen = sh.Screen != "" && same(control, sh.screenKey())
+	acc.Controls = acc.Screen || (sh.Control != "" && same(control, sh.controlKey()))
 	if !acc.Controls && sh.Hash != "" && !same(key, sh.key()) {
 		return acc, ErrLocked
 	}
@@ -162,7 +174,8 @@ func (h *Hub) ShareOpen(ctx context.Context, key, control string) (Access, error
 }
 
 // Keys is what unlocking gives a page: Key to see, and Control when the
-// passcode was the controls' one.
+// passcode was the controls' one or the screen's (the screen's key stands
+// for both).
 type Keys struct {
 	Key     string `json:"key"`
 	Control string `json:"control,omitempty"`
@@ -203,10 +216,12 @@ func (h *Hub) Unlock(ctx context.Context, pin, ip string) (Keys, error) {
 		return Keys{}, err
 	case !on:
 		return Keys{}, ErrShareOff
-	case sh.Hash == "" && sh.Control == "":
+	case sh.Hash == "" && sh.Control == "" && sh.Screen == "":
 		return Keys{}, nil
 	case !h.share.allow(ip):
 		return Keys{}, ErrRateLimited
+	case sh.Screen != "" && bcrypt.CompareHashAndPassword([]byte(sh.Screen), []byte(pin)) == nil:
+		return Keys{Key: sh.key(), Control: sh.screenKey()}, nil
 	case sh.Control != "" && bcrypt.CompareHashAndPassword([]byte(sh.Control), []byte(pin)) == nil:
 		return Keys{Key: sh.key(), Control: sh.controlKey()}, nil
 	case sh.Hash != "" && bcrypt.CompareHashAndPassword([]byte(sh.Hash), []byte(pin)) == nil:
@@ -274,9 +289,12 @@ func (h *Hub) sharedSession(ctx context.Context, control string) (string, error)
 // lyrics, and nothing that says where or on what (device, volume,
 // playlist), nothing paused and no controls. A page holding the controls
 // sees the session whole, paused too.
-func (h *Hub) SharedView(artPath string, controls bool) View {
+//
+// A screen (holding the screen's key) may also play Spotify itself.
+func (h *Hub) SharedView(artPath string, acc Access) View {
+	controls := acc.Controls
 	v := h.View()
-	out := View{Sessions: []Playing{}, Now: v.Now, Extras: v.Extras, Queue: v.Queue}
+	out := View{Sessions: []Playing{}, Now: v.Now, Extras: v.Extras, Queue: v.Queue, WebPlay: v.WebPlay && acc.Screen}
 	for _, p := range v.Sessions {
 		if !p.Playing && !controls {
 			continue

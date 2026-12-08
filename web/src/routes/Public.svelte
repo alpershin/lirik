@@ -4,6 +4,7 @@
   import Icon from '../lib/common/Icon.svelte'
   import PlayerStage from '../lib/player/PlayerStage.svelte'
   import QueueDrawer from '../lib/player/QueueDrawer.svelte'
+  import WebPlayerButton from '../lib/player/WebPlayerButton.svelte'
   import { load, save } from '../lib/local'
   import { controlThrough, player, setPlayer } from '../lib/player.svelte'
   import { guestLink, type TvSetup } from '../lib/player/TvOverlay.svelte'
@@ -102,7 +103,7 @@
     error = ''
     try {
       const r = await playerApi.unlockShared(passcode)
-      if (asking && !r.control) throw new Error("That isn't the controls' PIN")
+      if (asking && !r.control) throw new Error('Это не PIN управления и не PIN экрана')
       save(keyName, r.key)
       key = r.key
       if (r.control) {
@@ -138,11 +139,14 @@
 {#if phase === 'open' || (phase === 'locked' && (key || control))}
   <PlayerStage flag={controls === 'on' ? playerApi.flagShared(control) : undefined} make={playerApi.makeExtrasShared(key, control)} {tv}>
     {#snippet actions()}
+      {#if controls === 'on'}
+        <WebPlayerButton token={() => playerApi.webTokenShared(control)} transfer={(d, p) => playerApi.transferShared(control, d, p)} />
+      {/if}
       <QueueDrawer startOpen={ordering} search={playerApi.searchShared(key, control)} queue={playerApi.queueShared(key, control)} enqueue={playerApi.enqueueShared(key, control)} />
       {#if controls === 'on'}
         <button class="ctl" aria-label="Lock the controls" title="Lock the controls" onclick={forget}><Icon name="lock" size={18} /></button>
       {:else if controls === 'ask'}
-        <button class="ctl" aria-label="Controls" title="Controls" onclick={() => (asking = true)}><Icon name="key" size={18} /></button>
+        <button class="ctl" aria-label="Управление или экран" title="Управление или экран: PIN" onclick={() => (asking = true)}><Icon name="key" size={18} /></button>
       {/if}
     {/snippet}
     {#snippet empty()}
@@ -150,10 +154,10 @@
     {/snippet}
   </PlayerStage>
   {#if asking}
-    <div class="gate over" role="dialog" aria-modal="true" aria-label="Controls">
+    <div class="gate over" role="dialog" aria-modal="true" aria-label="Управление или экран">
       <Icon name="key" size={32} />
-      <h1>Controls</h1>
-      <p>This browser remembers them once the PIN is right.</p>
+      <h1>Управление или экран</h1>
+      <p>PIN управления даёт плей, паузу и переключение треков. PIN экрана — ещё и звук Spotify в этом браузере (для ТВ). Браузер запомнит его.</p>
       {@render pinForm('Unlock')}
       <button class="btn ghost" onclick={closeAsk}>Cancel</button>
     </div>

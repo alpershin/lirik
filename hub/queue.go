@@ -2,6 +2,7 @@ package hub
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -227,6 +228,35 @@ func (h *Hub) WebToken(ctx context.Context) (string, time.Time, error) {
 		return "", time.Time{}, fmt.Errorf("%w: no source supports browser playback", store.ErrNotFound)
 	}
 	return wp.WebToken(ctx)
+}
+
+// screen is the public page holding the screen's key, or ErrForbidden.
+func (h *Hub) screen(ctx context.Context, control string) error {
+	acc, err := h.ShareOpen(ctx, "", control)
+	if err != nil && !errors.Is(err, ErrLocked) {
+		return err
+	}
+	if !acc.Screen {
+		return fmt.Errorf("%w: this needs the screen's PIN", ErrForbidden)
+	}
+	return nil
+}
+
+// SharedWebToken is WebToken for the party's screen: a public page holding
+// the screen's key, never a guest's.
+func (h *Hub) SharedWebToken(ctx context.Context, control string) (string, time.Time, error) {
+	if err := h.screen(ctx, control); err != nil {
+		return "", time.Time{}, err
+	}
+	return h.WebToken(ctx)
+}
+
+// SharedTransfer is Transfer for the party's screen.
+func (h *Hub) SharedTransfer(ctx context.Context, control, deviceID string, play bool) error {
+	if err := h.screen(ctx, control); err != nil {
+		return err
+	}
+	return h.Transfer(ctx, deviceID, play)
 }
 
 // Transfer moves playback to a browser Web Playback SDK device ID.

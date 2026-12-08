@@ -174,3 +174,49 @@ func TestListedCoversAreServedByLirikQuietly(t *testing.T) {
 		t.Fatalf("unlisted cover: %v", err)
 	}
 }
+
+func TestScreenPINOpensControlsAndBrowserPlaybackOnly(t *testing.T) {
+	h := start(t)
+	ctx := context.Background()
+	if _, err := h.AddSource(ctx, "demo", ""); err != nil {
+		t.Fatal(err)
+	}
+	wait(t, h, func(v View) bool { return len(v.Sessions) == 1 })
+	view, ctl, scr := "1111", "2222", "3333"
+	if _, err := h.SetShare(ctx, ShareRequest{Passcode: &view, ControlPasscode: &ctl, ScreenPasscode: &scr}); err != nil {
+		t.Fatal(err)
+	}
+	if info, _ := h.Share(ctx); !info.Screen {
+		t.Fatalf("share %+v", info)
+	}
+	for _, pin := range []string{view, ctl} {
+		k, err := h.Unlock(ctx, pin, "1.2.3.4")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if acc, _ := h.ShareOpen(ctx, k.Key, k.Control); acc.Screen {
+			t.Fatalf("PIN %s opens the screen", pin)
+		}
+		if _, _, err := h.SharedWebToken(ctx, k.Control); !errors.Is(err, ErrForbidden) {
+			t.Fatalf("PIN %s gets a token: %v", pin, err)
+		}
+	}
+	k, err := h.Unlock(ctx, scr, "1.2.3.4")
+	if err != nil || k.Key == "" || k.Control == "" {
+		t.Fatalf("screen unlock %+v %v", k, err)
+	}
+	acc, err := h.ShareOpen(ctx, k.Key, k.Control)
+	if err != nil || !acc.Screen || !acc.Controls {
+		t.Fatalf("screen access %+v %v", acc, err)
+	}
+	if v := h.SharedView("/a/", acc); len(v.Sessions) != 1 {
+		t.Fatalf("screen view %+v", v)
+	}
+	// The demo player has no browser playback: the screen gets that far.
+	if _, _, err := h.SharedWebToken(ctx, k.Control); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("screen token: %v", err)
+	}
+	if _, _, err := h.SharedWebToken(ctx, ""); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("no key gets a token: %v", err)
+	}
+}
