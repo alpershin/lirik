@@ -250,12 +250,26 @@ func (sp *Spotify) Run(ctx context.Context) error {
 }
 
 // Submit takes the setup form (client ID and secret, maybe a refresh
-// token) or the sign-in callback's code.
+// token), the sign-in callback's code, or signIn "again": the same app
+// signs in anew, for the scopes lirik asks for now (a sign-in from before
+// browser playback lacks "streaming").
 func (sp *Spotify) Submit(ctx context.Context, input map[string]string) error {
 	sp.mu.Lock()
 	defer sp.mu.Unlock()
 	var s setup
-	if code := input["code"]; code != "" {
+	if input["signIn"] == "again" {
+		if sp.s == nil || sp.s.ClientID == "" {
+			return errors.New("spotify: give the client ID and secret first")
+		}
+		s = *sp.s
+		b := make([]byte, 16)
+		rand.Read(b)
+		s.Refresh, s.State = "", hex.EncodeToString(b)
+		sp.tok, sp.scopes = token{}, nil
+		if err := setJSON(ctx, sp.env.KV, kvToken, sp.tok); err != nil {
+			return err
+		}
+	} else if code := input["code"]; code != "" {
 		if sp.s == nil || sp.s.State == "" || input["state"] != sp.s.State {
 			return errors.New("spotify: this sign-in was not started here")
 		}

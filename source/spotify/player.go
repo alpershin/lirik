@@ -535,7 +535,7 @@ func (sp *Spotify) Enqueue(ctx context.Context, uri string) error {
 // WebToken returns a fresh access token for the Spotify Web Playback SDK.
 func (sp *Spotify) WebToken(ctx context.Context) (string, time.Time, error) {
 	if !sp.can(scopeStream) {
-		return "", time.Time{}, errors.New("spotify: sign in again to enable browser playback (missing streaming scope)")
+		return "", time.Time{}, errors.New("spotify: войди в Spotify заново (Sources → «Войти заново»), чтобы включить звук в браузере: у входа нет разрешения streaming")
 	}
 	tok, err := sp.access(ctx)
 	if err != nil {

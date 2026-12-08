@@ -50,6 +50,18 @@
     }
   }
 
+  // signInAgain asks Spotify for a fresh sign-in with the same app, for
+  // the scopes lirik asks for now; the card then shows the link to open.
+  async function signInAgain(s: Source) {
+    try {
+      await api.setup(s.id, { signIn: 'again' })
+      toast('Нажми «Open» на карточке, чтобы войти в Spotify')
+      setTimeout(reload, 400)
+    } catch (e) {
+      toastError(e, 'Не удалось начать вход')
+    }
+  }
+
   async function toggle(s: Source) {
     await api.updateSource(s.id, { enabled: !s.enabled }).catch((e) => toastError(e, "Couldn't change it"))
     reload()
@@ -98,6 +110,9 @@
           <strong>{s.label}</strong>
           <span class="muted">{s.name}</span>
         </div>
+        {#if s.kind === 'spotify' && s.state === 'connected'}
+          <button class="btn" title="Войти в Spotify заново с тем же приложением: нужно, если вход был до звука в браузере" onclick={() => signInAgain(s)}>Войти заново</button>
+        {/if}
         <button class="btn" onclick={() => toggle(s)}>{s.enabled ? 'Pause' : 'Resume'}</button>
         <button class="btn danger" aria-label="Remove {s.label}" onclick={() => remove(s)}><Icon name="trash" size={16} /></button>
       </div>

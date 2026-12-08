@@ -127,4 +127,23 @@ func TestSignInAndReport(t *testing.T) {
 	if s := seen.Last()[0]; s.Track.Title != "A Song" || s.From.Name != "Morning" {
 		t.Fatalf("session %+v", s)
 	}
+
+	// Signing in again keeps the app and asks Spotify anew, with a new state.
+	if err := sp.Submit(ctx, map[string]string{"signIn": "again"}); err != nil {
+		t.Fatal(err)
+	}
+	for st, d := seen.Status(); !strings.Contains(d, "/authorize?") || strings.Contains(d, u.Query().Get("state")); st, d = seen.Status() {
+		if time.Now().After(deadline) {
+			t.Fatalf("no new sign-in link: %s %s", st, d)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	_, d = seen.Status()
+	again, _ := url.Parse(d[strings.Index(d, "http"):])
+	if !strings.Contains(again.Query().Get("scope"), "streaming") || again.Query().Get("client_id") != "cid" {
+		t.Fatalf("sign-in link %s", again)
+	}
+	if err := sp.Submit(ctx, map[string]string{"code": "good", "state": again.Query().Get("state")}); err != nil {
+		t.Fatal(err)
+	}
 }
