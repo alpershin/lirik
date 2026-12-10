@@ -110,3 +110,177 @@ func TestKeyNormalizesUnicode(t *testing.T) {
 		t.Fatal("NFD and NFC titles should share a key")
 	}
 }
+
+func TestTranslitAndMatch(t *testing.T) {
+	for in, want := range map[string]string{
+		"Garik Pogorelov": "гарик погорелов",
+		"Maks Korzh":      "макс корж",
+		"Max Korzh":       "макс корж",
+		"Skriptonit":      "скриптонит",
+		"Gruppa krovi":    "группа крови",
+		"Dubay":           "дубай",
+	} {
+		if got := latToCyr(in); got != want {
+			t.Errorf("latToCyr(%q) = %q, want %q", in, got, want)
+		}
+	}
+	if !matchesCandidate("Дубай", "Garik Pogorelov", "Дубай", "Гарик Погорелов") {
+		t.Error("expected Latin artist to match Cyrillic artist")
+	}
+	if !matchesCandidate("Всё пройдёт", "Алёна", "Все пройдет", "Алена") {
+		t.Error("expected ё/е variants to match")
+	}
+	if !matchesCandidate("Положение", "Скриптонит", "скриптонит положение", "скриптонит положение") {
+		t.Error("expected merged trackName candidate to match")
+	}
+	if matchesCandidate("Дубай", "Гарик Погорелов", "Группа крови", "Кино") {
+		t.Error("unrelated track should not match")
+	}
+}
+
+func TestFindTransliteratedRussian(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/get" {
+			http.NotFound(w, r)
+			return
+		}
+		q := r.URL.Query()
+		if q.Get("artist_name") == "гарик погорелов" && q.Get("track_name") == "Дубай" {
+			json.NewEncoder(w).Encode([]record{
+				{ID: 31537957, Name: "Дубай", Artist: "Гарик Погорелов", Duration: 184, Synced: "[00:10.00]Дубай"},
+			})
+			return
+		}
+		json.NewEncoder(w).Encode([]record{})
+	}))
+	defer srv.Close()
+
+	l, err := (Client{Base: srv.URL}).Find(context.Background(), Query{
+		Title:      "Дубай",
+		Artist:     "Garik Pogorelov",
+		DurationMs: 184000,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !l.Synced || l.Lines[0].Text != "Дубай" || l.Source != Source {
+		t.Fatalf("got %+v", l)
+	}
+}
+
+func TestFindBroadQueryFallback(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/get" {
+			http.NotFound(w, r)
+			return
+		}
+		if r.URL.Query().Get("q") != "" {
+			json.NewEncoder(w).Encode([]record{
+				{ID: 1, Name: "Другая песня", Artist: "Кто-то", Duration: 283, Synced: "[00:01.00]wrong"},
+				{ID: 2, Name: "скриптонит положение", Artist: "скриптонит положение", Duration: 283, Synced: "[00:05.00]положение"},
+			})
+			return
+		}
+		json.NewEncoder(w).Encode([]record{})
+	}))
+	defer srv.Close()
+
+	l, err := (Client{Base: srv.URL}).Find(context.Background(), Query{
+		Title:      "Положение",
+		Artist:     "Скриптонит",
+		DurationMs: 283000,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !l.Synced || l.Lines[0].Text != "положение" {
+		t.Fatalf("got %+v", l)
+	}
+}
+
+func TestFindNetEaseFallbackWinsOverLRCLIBPlain(t *testing.T) {
+	lrclib := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/get" {
+			http.NotFound(w, r)
+			return
+		}
+		if r.URL.Query().Get("track_name") == "Искала" {
+			json.NewEncoder(w).Encode([]record{
+				{ID: 10, Name: "Искала", Artist: "Земфира", Duration: 213, Plain: "plain line"},
+			})
+			return
+		}
+		json.NewEncoder(w).Encode([]record{})
+	}))
+	defer lrclib.Close()
+
+	netease := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/search/get":
+			json.NewEncoder(w).Encode(map[string]any{
+				"result": map[string]any{
+					"songs": []map[string]any{
+						{"id": 999, "name": "Другая", "duration": 213000, "artists": []map[string]string{{"name": "Другой"}}},
+						{"id": 3870814, "name": "Искала", "duration": 213000, "artists": []map[string]string{{"name": "Земфира"}}},
+					},
+				},
+			})
+		case "/api/song/lyric":
+			if r.URL.Query().Get("id") != "3870814" {
+				t.Errorf("unexpected lyric id %q", r.URL.Query().Get("id"))
+			}
+			json.NewEncoder(w).Encode(map[string]any{
+				"lrc": map[string]any{
+					"lyric": "[00:12.00]Я искала тебя\n[00:16.50]Годами долгими",
+				},
+			})
+		}
+	}))
+	defer netease.Close()
+
+	l, err := (Client{Base: lrclib.URL, NetEaseBase: netease.URL}).Find(context.Background(), Query{
+		Title:      "Искала",
+		Artist:     "Земфира",
+		DurationMs: 213000,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l.Source != NetEaseSource || !l.Synced || len(l.Lines) != 2 || l.Lines[0].Text != "Я искала тебя" {
+		t.Fatalf("got %+v", l)
+	}
+}
+
+func TestFindKeepsLRCLIBPlainWhenNetEaseFails(t *testing.T) {
+	lrclib := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/get" {
+			http.NotFound(w, r)
+			return
+		}
+		if r.URL.Query().Get("track_name") == "Песня" {
+			json.NewEncoder(w).Encode([]record{
+				{ID: 11, Name: "Песня", Artist: "Группа", Duration: 180, Plain: "только текст"},
+			})
+			return
+		}
+		json.NewEncoder(w).Encode([]record{})
+	}))
+	defer lrclib.Close()
+
+	netease := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "down", http.StatusBadGateway)
+	}))
+	defer netease.Close()
+
+	l, err := (Client{Base: lrclib.URL, NetEaseBase: netease.URL}).Find(context.Background(), Query{
+		Title:      "Песня",
+		Artist:     "Группа",
+		DurationMs: 180000,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l.Source != Source || l.Synced || l.Lines[0].Text != "только текст" {
+		t.Fatalf("got %+v", l)
+	}
+}

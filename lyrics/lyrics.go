@@ -34,10 +34,13 @@ type Query struct {
 	DurationMs, AudioMs  int64
 }
 
-// Client asks LRCLIB. Base defaults to https://lrclib.net.
+// Client asks LRCLIB (Base defaults to https://lrclib.net) and falls back to
+// NetEase Cloud Music (NetEaseBase defaults to https://music.163.com when Base
+// is empty).
 type Client struct {
-	HTTP *http.Client
-	Base string
+	HTTP        *http.Client
+	Base        string
+	NetEaseBase string
 }
 
 var ErrNotFound = errors.New("lyrics: not found")
@@ -52,16 +55,31 @@ type record struct {
 	Synced       string  `json:"syncedLyrics"`
 }
 
-// Find tries the exact signature, then the title without its edition
-// ("- Remastered 2011", "(feat. ...)") and the first artist, then a search,
-// taking the closest length with synced lines first. The lyrics name the
-// record and what it was matched on.
+// Find tries LRCLIB (exact signature, cleaned title + first artist, search,
+// then Russian-aware fallbacks with ё/е normalization, Latin↔Cyrillic
+// transliteration, and broad ?q= search) and falls back to NetEase Cloud Music
+// when LRCLIB has no synced match. Synced lyrics always win over plain text.
 func (c Client) Find(ctx context.Context, q Query) (*now.Lyrics, error) {
 	title, artist := Clean(q.Title), firstArtist(q.Artist)
 	lengths := []int64{q.DurationMs}
 	if q.AudioMs > 0 && q.DurationMs > 0 && abs(q.AudioMs-q.DurationMs) > 2000 {
 		lengths = append(lengths, q.AudioMs)
 	}
+	var fallback *now.Lyrics
+	keep := func(l *now.Lyrics) bool {
+		if l == nil {
+			return false
+		}
+		if l.Synced || l.Instrumental {
+			fallback = l
+			return true
+		}
+		if fallback == nil {
+			fallback = l
+		}
+		return false
+	}
+
 	type try struct {
 		v     url.Values
 		match string
@@ -77,8 +95,8 @@ func (c Client) Find(ctx context.Context, q Query) (*now.Lyrics, error) {
 		var r record
 		err := c.get(ctx, "/api/get", t.v, &r)
 		if err == nil {
-			if l := r.lyrics(c.base(), t.match); l != nil {
-				return l, nil
+			if keep(r.lyrics(c.base(), t.match)) {
+				return fallback, nil
 			}
 			continue
 		}
@@ -86,22 +104,133 @@ func (c Client) Find(ctx context.Context, q Query) (*now.Lyrics, error) {
 			return nil, err
 		}
 	}
-	var found []record
-	if err := c.get(ctx, "/api/search", url.Values{"track_name": {title}, "artist_name": {artist}}, &found); err != nil {
-		return nil, err
-	}
-	for i, ms := range lengths {
-		if r, ok := best(found, ms); ok {
-			match := "search, any length"
-			if ms > 0 {
-				match = "search, closest to " + lengthOf(i, ms, len(lengths))
-			}
-			if l := r.lyrics(c.base(), match); l != nil {
-				return l, nil
+
+	pick := func(found []record, prefix string, verify bool) *now.Lyrics {
+		rs := found
+		if verify {
+			rs = make([]record, 0, len(found))
+			for _, r := range found {
+				if matchesCandidate(title, artist, r.Name, r.Artist) {
+					rs = append(rs, r)
+				}
 			}
 		}
+		for i, ms := range lengths {
+			if r, ok := best(rs, ms); ok {
+				match := prefix + ", any length"
+				if ms > 0 {
+					match = prefix + ", closest to " + lengthOf(i, ms, len(lengths))
+				}
+				if l := r.lyrics(c.base(), match); l != nil {
+					return l
+				}
+			}
+		}
+		return nil
+	}
+
+	var found []record
+	if err := c.get(ctx, "/api/search", url.Values{"track_name": {title}, "artist_name": {artist}}, &found); err != nil {
+		if fallback != nil {
+			return fallback, nil
+		}
+		return nil, err
+	}
+	if keep(pick(found, "search", false)) {
+		return fallback, nil
+	}
+
+	// Smart LRCLIB fallbacks: ё→е, Cyrillic↔Latin transliteration, and broad ?q=.
+	for _, alt := range altPairs(title, artist) {
+		var rs []record
+		if err := c.get(ctx, "/api/search", url.Values{"track_name": {alt.title}, "artist_name": {alt.artist}}, &rs); err != nil {
+			continue
+		}
+		if keep(pick(rs, "smart search", true)) {
+			return fallback, nil
+		}
+	}
+	bqs := broadQueries(title, artist)
+	for _, bq := range bqs {
+		var rs []record
+		if err := c.get(ctx, "/api/search", url.Values{"q": {bq}}, &rs); err != nil {
+			continue
+		}
+		if keep(pick(rs, "broad search", true)) {
+			return fallback, nil
+		}
+	}
+
+	// NetEase Cloud Music fallback for synced/plain lyrics LRCLIB does not have.
+	if l, err := c.findNetEase(ctx, q, lengths, bqs); err == nil && keep(l) {
+		return fallback, nil
+	}
+
+	if fallback != nil {
+		return fallback, nil
 	}
 	return nil, ErrNotFound
+}
+
+type queryPair struct{ title, artist string }
+
+func altPairs(title, artist string) []queryPair {
+	seen := map[string]bool{strings.ToLower(title) + "\x1f" + strings.ToLower(artist): true}
+	var out []queryPair
+	add := func(t, a string) {
+		t, a = strings.TrimSpace(t), strings.TrimSpace(a)
+		if t == "" {
+			return
+		}
+		k := strings.ToLower(t) + "\x1f" + strings.ToLower(a)
+		if seen[k] {
+			return
+		}
+		seen[k] = true
+		out = append(out, queryPair{t, a})
+	}
+	if yt, ya := replaceYo(title), replaceYo(artist); yt != title || ya != artist {
+		add(yt, ya)
+	}
+	tCyr, aCyr := hasCyrillic(title), hasCyrillic(artist)
+	tLat, aLat := hasLatin(title), hasLatin(artist)
+	switch {
+	case tCyr && !aCyr && aLat:
+		// E.g. "Garik Pogorelov - Дубай" -> "гарик погорелов - Дубай"
+		add(replaceYo(title), latToCyr(artist))
+		add(cyrToLat(title), artist)
+	case !tCyr && tLat && aCyr:
+		add(latToCyr(title), replaceYo(artist))
+		add(title, cyrToLat(artist))
+	case tCyr || aCyr:
+		add(cyrToLat(title), cyrToLat(artist))
+	case tLat || aLat:
+		add(latToCyr(title), latToCyr(artist))
+	}
+	return out
+}
+
+func broadQueries(title, artist string) []string {
+	seen := map[string]bool{}
+	var out []string
+	add := func(s string) {
+		s = strings.TrimSpace(strings.Join(strings.Fields(s), " "))
+		if s == "" {
+			return
+		}
+		k := strings.ToLower(s)
+		if seen[k] {
+			return
+		}
+		seen[k] = true
+		out = append(out, s)
+	}
+	add(artist + " " + title)
+	add(replaceYo(artist) + " " + replaceYo(title))
+	for _, p := range altPairs(title, artist) {
+		add(p.artist + " " + p.title)
+	}
+	return out
 }
 
 // lengthOf names the i-th of n lengths tried: the track's, or with two,

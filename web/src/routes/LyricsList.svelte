@@ -46,6 +46,25 @@
     reload()
   }
 
+  let retrying = $state<number>()
+
+  async function retry(f: ListEntry) {
+    retrying = f.id
+    try {
+      const r = await api.retryLyrics({ title: f.title, artist: f.artist, album: f.album, durationMs: f.durationMs })
+      if (r.lyrics) {
+        toast(`Найдено (${r.lyrics.source ?? 'lookup'}${r.lyrics.synced ? ', с таймингами' : ', без таймингов'})`)
+        reload()
+      } else {
+        toast('Текст пока не найден')
+      }
+    } catch (e) {
+      toastError(e, 'Не удалось переискать')
+    } finally {
+      retrying = undefined
+    }
+  }
+
   // Listening: lirik plays a song muted on its Mac and Whisper writes the
   // words down; the job is looked at every second while it runs.
   let canListen = $state(false)
@@ -130,6 +149,11 @@
         <p class="meta">Closed {when(f.resolvedAt)}{f.resolvedBy ? ' by ' + f.resolvedBy : ''}{f.resolution ? ': ' + f.resolution : ''}</p>
       {/if}
       <div class="acts">
+        {#if !f.resolvedAt}
+          <button class="btn" disabled={retrying === f.id} onclick={() => retry(f)}>
+            <Icon name="refresh" size={14} />{retrying === f.id ? 'Ищу…' : 'Искать снова'}
+          </button>
+        {/if}
         {#if canListen}
           <button class="btn" onclick={() => (listenFor = { song: songOf(f), known: knownOf(f) })}>
             <Icon name="mic" size={14} />{sameSong(job, songOf(f)) && running(job) ? 'Распознаётся…' : sameSong(job, songOf(f)) && job?.stage === 'done' ? 'Черновик готов' : 'Распознать'}

@@ -162,6 +162,21 @@ func (s *Server) routes() {
 	})
 	s.owner("PUT /api/v1/lyrics", set)
 	s.owner("DELETE /api/v1/lyrics", set)
+	s.owner("POST /api/v1/lyrics/retry", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		var song hub.Song
+		if err := decode(r, &song); err != nil {
+			return nil, err
+		}
+		l, err := s.Hub.RetryLyrics(r.Context(), song, by(r))
+		if err != nil {
+			return nil, err
+		}
+		st := "none"
+		if l != nil {
+			st = "found"
+		}
+		return map[string]any{"lyrics": l, "state": st}, nil
+	})
 
 	// Listening: the Spotify app on lirik's machine plays a song muted and
 	// Whisper writes its lyrics down with their times, as a draft.

@@ -208,6 +208,57 @@ func (h *Hub) lyricsFor(ctx context.Context, key string, t now.Track) (*now.Lyri
 	return found, h.Store.PutLyrics(ctx, key, found, t0)
 }
 
+// RetryLyrics looks up lyrics for s again, bypassing the stored lookup cache,
+// refreshes in-memory state, and closes open "missing" flags when found.
+func (h *Hub) RetryLyrics(ctx context.Context, s Song, by string) (*now.Lyrics, error) {
+	t, _, err := h.track(s)
+	if err != nil {
+		return nil, err
+	}
+	k := lyricsKey(t)
+	cctx, cancel := context.WithTimeout(ctx, lyricsTimeout)
+	defer cancel()
+	found, err := h.Lyrics.Find(cctx, query(t))
+	if errors.Is(err, lyrics.ErrNotFound) {
+		found, err = nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	t0 := time.Now()
+	if found != nil {
+		found.Origin, found.At = "lookup", t0.UTC().Truncate(time.Second)
+	}
+	if err := h.Store.PutLyrics(ctx, k, found, t0); err != nil {
+		return nil, err
+	}
+	h.mu.Lock()
+	h.lyr.found[k] = found
+	h.lyr.order = append(slices.DeleteFunc(h.lyr.order, func(o string) bool { return o == k }), k)
+	for len(h.lyr.order) > lyricsInMemory {
+		delete(h.lyr.found, h.lyr.order[0])
+		h.lyr.order = h.lyr.order[1:]
+	}
+	var closeIDs []int64
+	if found != nil {
+		for _, f := range h.lyr.open {
+			if f.Problem == now.Missing && flagFits(f, t) {
+				closeIDs = append(closeIDs, f.ID)
+			}
+		}
+	}
+	h.mu.Unlock()
+	if len(closeIDs) > 0 {
+		if err := h.close(ctx, by, "found on retry: "+cmp.Or(found.Source, "lookup"), closeIDs...); err != nil {
+			h.Log.Warn("resolve after retry", "err", err)
+		}
+	}
+	h.changed()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.withExtras(found), nil
+}
+
 // LyricsFor finds the lyrics of any track the way the player does, with
 // their state; "looking" when the lookup has not answered within
 // LyricsWait. The lookup goes on, so asking again soon has the answer.

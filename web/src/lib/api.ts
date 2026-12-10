@@ -335,6 +335,8 @@ export const api = {
   dropExtras: (key: string) => req<void>('DELETE', `/api/v1/lyrics/extras/${key}`),
   setLyrics: (g: { session?: string; title: string; artist?: string; album?: string; durationMs?: number; text: string; source?: string; note?: string }) =>
     req<{ lyrics: Lyrics }>('PUT', '/api/v1/lyrics', g),
+  retryLyrics: (s: { session?: string; title: string; artist?: string; album?: string; durationMs?: number }) =>
+    req<{ lyrics?: Lyrics | null; state: 'found' | 'none' }>('POST', '/api/v1/lyrics/retry', s),
   listening: () => req<{ available: boolean; job?: Listening | null }>('GET', '/api/v1/lyrics/listen'),
   listen: (s: ListenSong) => req<{ job: Listening }>('POST', '/api/v1/lyrics/listen', s),
   stopListening: () => req<void>('DELETE', '/api/v1/lyrics/listen'),
