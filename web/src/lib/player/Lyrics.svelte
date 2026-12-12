@@ -6,7 +6,7 @@
   import Bars from './Bars.svelte'
   import LyricsCredit from './LyricsCredit.svelte'
 
-  let { s, big = false, scale = 1 }: { s: Playing; big?: boolean; scale?: number } = $props()
+  let { s, big = false, lite = false, scale = 1 }: { s: Playing; big?: boolean; lite?: boolean; scale?: number } = $props()
 
   const LEAD = 250
   const HOLD = 3500
@@ -24,10 +24,14 @@
   let held = $state(false)
   let holdUntil = 0
   let tween = 0
+  let activeEl: HTMLElement | null = null
+  let activeElIdx = -1
 
   $effect(() => {
     void trackKey
     active = -1
+    activeEl = null
+    activeElIdx = -1
     tick().then(() => scroller?.scrollTo({ top: 0 }))
   })
 
@@ -38,6 +42,7 @@
     const to = Math.max(0, el.offsetTop - box.clientHeight * (big ? 0.44 : 0.36) + el.offsetHeight / 2)
     cancelAnimationFrame(tween)
     if (instant || still) return void (box.scrollTop = to)
+    if (lite) return void box.scrollTo({ top: to, behavior: 'smooth' })
     const from = box.scrollTop
     const t0 = performance.now()
     const ms = 620
@@ -49,43 +54,57 @@
     tween = requestAnimationFrame(step)
   }
 
-  const stop = ticking((now) => {
-    if (!lines.length) return
-    const pos = sungAt(s, now) + LEAD
-    const i = lineAt(lines, pos)
-    const at = i >= 0 ? lines[i].at : 0
-    const next = lines[i + 1]?.at ?? Math.min(at + 5000, s.track.durationMs ?? at + 5000)
-    const isGap = i < 0 ? lines[0].at > 2500 : !lines[i].text.trim() || (next - at > GAP && pos - at > 4500)
-    if (i !== active || isGap !== gap) {
-      active = i
-      gap = isGap
-      if (now >= holdUntil) follow(isGap && i < 0 ? -1 : i)
-    }
-    if (held && now >= holdUntil) {
-      held = false
-      follow(active)
-    }
-    const el = scroller?.querySelector<HTMLElement>(`[data-i="${i}"] .words`)
-    if (el) el.style.setProperty('--fill', String(Math.max(0, Math.min(1, (pos - at) / Math.max(400, Math.min(next - at, 6000))))))
-  })
-  onDestroy(() => {
-    stop()
-    stopPlain()
-    cancelAnimationFrame(tween)
-  })
-
-  // Lyrics with no times, read from a distance (car style, the party's
-  // screen), scroll along with the song: where it is in its length is
-  // roughly where it is in its words, after an intro and before an outro.
-  // Scrolling by hand holds it for a moment, as with synced lyrics.
   let plainBox = $state<HTMLElement>()
   let plainHold = 0
-  const stopPlain = ticking((now) => {
+
+  function step(now: number) {
+    if (lines.length) {
+      const pos = sungAt(s, now) + LEAD
+      const i = lineAt(lines, pos)
+      const at = i >= 0 ? lines[i].at : 0
+      const next = lines[i + 1]?.at ?? Math.min(at + 5000, s.track.durationMs ?? at + 5000)
+      const isGap = i < 0 ? lines[0].at > 2500 : !lines[i].text.trim() || (next - at > GAP && pos - at > 4500)
+      if (i !== active || isGap !== gap) {
+        active = i
+        gap = isGap
+        activeEl = null
+        activeElIdx = -1
+        if (now >= holdUntil) follow(isGap && i < 0 ? -1 : i)
+      }
+      if (held && now >= holdUntil) {
+        held = false
+        follow(active)
+      }
+      if (!lite && i >= 0) {
+        if (activeElIdx !== i || !activeEl?.isConnected) {
+          activeEl = scroller?.querySelector<HTMLElement>(`[data-i="${i}"] .words`) ?? null
+          activeElIdx = i
+        }
+        if (activeEl) activeEl.style.setProperty('--fill', String(Math.max(0, Math.min(1, (pos - at) / Math.max(400, Math.min(next - at, 6000))))))
+      }
+      return
+    }
+    // Lyrics with no times, read from a distance (car style, the party's
+    // screen), scroll along with the song.
     const box = plainBox
     const dur = s.track.durationMs ?? 0
     if (!big || !box || !dur || lyrics?.synced || now < plainHold) return
     const k = Math.max(0, Math.min(1, (sungAt(s, now) - dur * 0.07) / (dur * 0.86)))
     box.scrollTop = k * (box.scrollHeight - box.clientHeight)
+  }
+
+  // In TV (lite) mode, 10 Hz timer avoids 60 FPS rAF + per-frame gradient
+  // repaint overhead on low-RAM TV browsers.
+  $effect(() => {
+    if (lite) {
+      step(Date.now())
+      const t = setInterval(() => step(Date.now()), 100)
+      return () => clearInterval(t)
+    }
+    return ticking(step)
+  })
+  onDestroy(() => {
+    cancelAnimationFrame(tween)
   })
   $effect(() => {
     const box = plainBox
@@ -152,7 +171,7 @@
     <p>Instrumental</p>
   </div>
 {:else if lyrics?.synced && lines.length}
-  <div class="scroller" class:big bind:this={scroller} role="region" aria-label="Lyrics" tabindex="-1">
+  <div class="scroller" class:big class:lite bind:this={scroller} role="region" aria-label="Lyrics" tabindex="-1">
     <div class="pad top"></div>
     <div class="intro" class:on={gap && active < 0} aria-hidden="true"><span class="dots"><i></i><i></i><i></i></span></div>
     {#each lines as l, i (i)}
@@ -182,7 +201,7 @@
   </div>
   {#if held}<button class="back" onclick={() => ((holdUntil = 0), follow(active))}>Back to the song</button>{/if}
 {:else if lyrics?.lines.length}
-  <div class="scroller plain" class:big bind:this={plainBox} role="region" aria-label="Lyrics">
+  <div class="scroller plain" class:big class:lite bind:this={plainBox} role="region" aria-label="Lyrics">
     {#if big}<div class="pad top"></div>{/if}
     <p class="note">{big ? 'Текст без таймингов: прокручивается по ходу песни' : 'These lyrics are not synced to the song'}</p>
     {#each lyrics.lines as l, i (i)}
@@ -450,6 +469,21 @@
     background: linear-gradient(90deg, var(--on-media) calc(var(--fill) * 100%), color-mix(in oklab, var(--on-media) 78%, transparent) calc(var(--fill) * 100% + 12%));
     -webkit-background-clip: text;
     background-clip: text;
+    text-shadow: none;
+  }
+  .scroller.lite {
+    mask-image: none;
+  }
+  .lite .line {
+    transition:
+      color var(--dur-4) var(--ease),
+      opacity var(--dur-4) var(--ease);
+  }
+  .lite .line.active .words {
+    background: none;
+    -webkit-background-clip: border-box;
+    background-clip: border-box;
+    color: var(--on-media);
     text-shadow: none;
   }
   .big .dots i {

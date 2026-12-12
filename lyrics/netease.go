@@ -66,18 +66,18 @@ func (c Client) getNetEase(ctx context.Context, path string, q url.Values, out a
 	if base == "" {
 		return ErrNotFound
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+path+"?"+q.Encode(), nil)
+	rctx, cancel := context.WithTimeout(ctx, requestTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(rctx, http.MethodGet, base+path+"?"+q.Encode(), nil)
 	if err != nil {
 		return err
 	}
 	req.Header.Set("User-Agent", neteaseUserAgent)
 	req.Header.Set("Referer", "https://music.163.com/")
-	hc := c.HTTP
-	if hc == nil {
-		hc = http.DefaultClient
-	}
+	hc := c.httpClient()
 	res, err := hc.Do(req)
 	if err != nil {
+		hc.CloseIdleConnections()
 		return err
 	}
 	defer res.Body.Close()

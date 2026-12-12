@@ -9,8 +9,8 @@
   import Lyrics from './Lyrics.svelte'
   import LyricsFlag from './LyricsFlag.svelte'
   import DelayControl from './DelayControl.svelte'
-  import TvOverlay, { type TvSetup } from './TvOverlay.svelte'
-  import { artists, canDo, control, current, fmtTime, player, positionOf, ticking, togglePlay } from '../player.svelte'
+  import type { TvSetup } from './tv'
+  import { artists, canDo, control, current, fmtTime, player, positionOf, togglePlay } from '../player.svelte'
   import { load, save } from '../local'
   const native = (window as { lirikNative?: { keepAwake?: (on: boolean) => void; openStage?: () => void } }).lirikNative
 
@@ -130,12 +130,20 @@
       if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {})
     }
   })
-  const stop = ticking((now) => {
-    const x = current()
-    pos = x ? positionOf(x, now) : 0
+  // Update the scrub bar at 4 Hz only while it is visible (never in TV/focus
+  // lyrics mode, where the deck is hidden), avoiding 60 FPS reactive churn.
+  const showDeck = $derived(!!s && !party && (!focus || view === 'cover' || !lyricsShown))
+  $effect(() => {
+    const x = s
+    pos = x ? positionOf(x) : 0
+    if (!showDeck || !x?.playing) return
+    const t = setInterval(() => {
+      const cur = current()
+      pos = cur ? positionOf(cur) : 0
+    }, 250)
+    return () => clearInterval(t)
   })
   onDestroy(() => {
-    stop()
     clearTimeout(volTimer)
   })
 
@@ -181,7 +189,7 @@
 <svelte:window onkeydown={onkey} />
 
 <div class="stage" class:empty={!s} class:focus={(focus || party) && lyricsShown && view === 'lyrics'} class:tv={party} class:idle={party && idle} class:car class:cover={view === 'cover' || !lyricsShown} style="--lyric-scale: {scale};{colors ? ` --art-base: ${colors.base}; --art-tint: ${colors.accent}` : ''}">
-  {#if s?.art}
+  {#if s?.art && !party}
     {#key s.art}
       <div class="backdrop" aria-hidden="true"><img src={s.art} alt="" /></div>
     {/key}
@@ -318,7 +326,7 @@
 
     {#if lyricsShown}
       <section class="words" aria-label="Lyrics">
-        <Lyrics {s} big={car || party} {scale} />
+        <Lyrics {s} big={car || party} lite={party} {scale} />
       </section>
     {/if}
   {:else}
@@ -328,7 +336,11 @@
       {@render empty()}
     </div>
   {/if}
-  {#if party && tv}<TvOverlay setup={tv} />{/if}
+  {#if party && tv}
+    {#await import('./TvOverlay.svelte') then { default: TvOverlay }}
+      <TvOverlay setup={tv} />
+    {/await}
+  {/if}
 </div>
 
 <style>
@@ -878,6 +890,10 @@
     --fs-lyric: clamp(30px, 4.3vw, 128px);
     grid-template-rows: auto minmax(0, 1fr) auto;
     padding: calc(8px + var(--safe-t)) 4vw 3vh;
+    background:
+      radial-gradient(90% 80% at 18% 22%, color-mix(in oklab, var(--art-tint, var(--media-bg)) 22%, transparent), transparent 65%),
+      radial-gradient(80% 70% at 85% 80%, color-mix(in oklab, var(--art-tint, var(--media-bg)) 14%, transparent), transparent 60%),
+      var(--art-base, var(--media-bg));
   }
   .tv .top {
     transition: opacity var(--dur-5) var(--ease);

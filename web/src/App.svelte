@@ -34,20 +34,61 @@
 
   $effect(() => {
     if (!owner) return
+    const QUIET = 60_000
     let es: EventSource | undefined
-    let retry: ReturnType<typeof setTimeout>
+    let retry: ReturnType<typeof setTimeout> | undefined
+    let heard = Date.now()
+    let closed = false
+    const schedule = (ms: number) => {
+      if (closed) return
+      clearTimeout(retry)
+      retry = setTimeout(open, ms)
+    }
     const open = () => {
+      if (closed) return
+      clearTimeout(retry)
+      retry = undefined
+      es?.close()
       es = new EventSource('/api/v1/player/live')
-      es.onmessage = (e) => setPlayer(JSON.parse(e.data))
+      heard = Date.now()
+      es.onopen = () => (heard = Date.now())
+      es.addEventListener('ping', () => (heard = Date.now()))
+      es.onmessage = (e) => {
+        heard = Date.now()
+        try {
+          setPlayer(JSON.parse(e.data))
+        } catch {}
+      }
       es.onerror = () => {
         es?.close()
-        retry = setTimeout(open, 3000)
+        schedule(3000)
+      }
+    }
+    const check = () => {
+      if (closed) return
+      if (!es || es.readyState === EventSource.CLOSED || Date.now() - heard > QUIET) {
+        open()
+        playerApi.refresh().catch(() => {})
       }
     }
     open()
+    const watch = setInterval(check, 15_000)
+    const onVisible = () => document.visibilityState === 'visible' && check()
+    const onSync = () => {
+      playerApi.refresh().catch(() => {})
+      check()
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    window.addEventListener('online', check)
+    window.addEventListener('lirik:sync', onSync)
     playerApi.refresh().catch((e) => e instanceof ApiError && e.status === 401 && (owner = false))
     return () => {
+      closed = true
       clearTimeout(retry)
+      clearInterval(watch)
+      document.removeEventListener('visibilitychange', onVisible)
+      window.removeEventListener('online', check)
+      window.removeEventListener('lirik:sync', onSync)
       es?.close()
     }
   })

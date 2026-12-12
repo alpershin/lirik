@@ -233,6 +233,7 @@ func (sp *Spotify) callBody(ctx context.Context, method, path string, body []byt
 		}
 		res, err := client.Do(req)
 		if err != nil {
+			client.CloseIdleConnections()
 			return 0, err
 		}
 		if res.StatusCode == http.StatusUnauthorized && try == 0 {

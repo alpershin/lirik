@@ -15,6 +15,7 @@ import (
 const (
 	searchCacheTTL = 60 * time.Second
 	searchCacheMax = 64
+	queueCacheTTL  = 6 * time.Second
 	queueWindow    = 5 * time.Minute
 	queueMax       = 6
 	// searchMax is the most results a search asks for: Spotify refuses a
@@ -31,7 +32,35 @@ type queueState struct {
 	mu      sync.Mutex
 	cache   map[string]searchEntry
 	order   []string
+	qTracks []now.SearchTrack
+	qAt     time.Time
 	enqRate map[string][]time.Time
+}
+
+func (q *queueState) getQueue() ([]now.SearchTrack, bool) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.qAt.IsZero() || time.Since(q.qAt) > queueCacheTTL {
+		return nil, false
+	}
+	out := make([]now.SearchTrack, len(q.qTracks))
+	copy(out, q.qTracks)
+	return out, true
+}
+
+func (q *queueState) putQueue(tracks []now.SearchTrack) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	cp := make([]now.SearchTrack, len(tracks))
+	copy(cp, tracks)
+	q.qTracks = cp
+	q.qAt = time.Now()
+}
+
+func (q *queueState) dropQueue() {
+	q.mu.Lock()
+	q.qAt = time.Time{}
+	q.mu.Unlock()
 }
 
 func (q *queueState) getCache(key string) ([]now.SearchTrack, bool) {
@@ -71,6 +100,13 @@ func (q *queueState) allowEnqueue(ip string) bool {
 		q.enqRate = map[string][]time.Time{}
 	}
 	t := time.Now()
+	if len(q.enqRate) > 64 {
+		for k, times := range q.enqRate {
+			if len(times) == 0 || t.Sub(times[len(times)-1]) >= queueWindow {
+				delete(q.enqRate, k)
+			}
+		}
+	}
 	var kept []time.Time
 	for _, at := range q.enqRate[ip] {
 		if t.Sub(at) < queueWindow {
@@ -170,10 +206,15 @@ func (h *Hub) queue(ctx context.Context) ([]now.SearchTrack, error) {
 	if q == nil {
 		return []now.SearchTrack{}, nil
 	}
+	if cached, ok := h.qstate.getQueue(); ok {
+		h.annotateLyrics(cached)
+		return cached, nil
+	}
 	tracks, err := q.Queue(ctx)
 	if err != nil {
 		return nil, err
 	}
+	h.qstate.putQueue(tracks)
 	h.annotateLyrics(tracks)
 	return tracks, nil
 }
@@ -188,7 +229,11 @@ func (h *Hub) Enqueue(ctx context.Context, uri string) error {
 	if uri == "" {
 		return fmt.Errorf("%w: uri is required", ErrInvalid)
 	}
-	return q.Enqueue(ctx, uri)
+	if err := q.Enqueue(ctx, uri); err != nil {
+		return err
+	}
+	h.qstate.dropQueue()
+	return nil
 }
 
 // SharedSearch lets anyone who can view the public page search tracks.

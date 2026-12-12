@@ -10,9 +10,12 @@ const cache = new Map<string, Promise<ArtColors | undefined>>()
 export function artColors(src: string): Promise<ArtColors | undefined> {
   let p = cache.get(src)
   if (!p) {
-    p = read(src)
+    p = read(src).then((res) => {
+      if (!res) cache.delete(src)
+      return res
+    })
     cache.set(src, p)
-    if (cache.size > 40) cache.delete(cache.keys().next().value!)
+    if (cache.size > 12) cache.delete(cache.keys().next().value!)
   }
   return p
 }
@@ -21,10 +24,15 @@ function read(src: string): Promise<ArtColors | undefined> {
   return new Promise((resolve) => {
     const img = new Image()
     img.decoding = 'async'
+    const cleanup = () => {
+      img.onload = null
+      img.onerror = null
+      img.src = ''
+    }
     img.onload = () => {
+      const c = document.createElement('canvas')
       try {
         const n = 24
-        const c = document.createElement('canvas')
         c.width = c.height = n
         const g = c.getContext('2d', { willReadFrequently: true })
         if (!g) return resolve(undefined)
@@ -32,9 +40,15 @@ function read(src: string): Promise<ArtColors | undefined> {
         resolve(pick(g.getImageData(0, 0, n, n).data))
       } catch {
         resolve(undefined)
+      } finally {
+        c.width = c.height = 0
+        cleanup()
       }
     }
-    img.onerror = () => resolve(undefined)
+    img.onerror = () => {
+      cleanup()
+      resolve(undefined)
+    }
     img.src = src
   })
 }

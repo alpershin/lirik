@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"slices"
 	"strings"
@@ -107,9 +108,22 @@ func (h *Hub) Start(ctx context.Context) error {
 		h.Log = slog.Default()
 	}
 	if h.HTTP == nil {
-		h.HTTP = &http.Client{Timeout: 30 * time.Second}
-	}
-	if h.Lyrics.HTTP == nil {
+		h.HTTP = &http.Client{
+			Timeout: 30 * time.Second,
+			Transport: &http.Transport{
+				Proxy: http.ProxyFromEnvironment,
+				DialContext: (&net.Dialer{
+					Timeout:   5 * time.Second,
+					KeepAlive: 15 * time.Second,
+				}).DialContext,
+				TLSHandshakeTimeout:   5 * time.Second,
+				ResponseHeaderTimeout: 10 * time.Second,
+				IdleConnTimeout:       20 * time.Second,
+			},
+		}
+	} else if h.Lyrics.HTTP == nil {
+		// Propagate a caller-supplied HTTP client (e.g. in tests); otherwise
+		// let lyrics.Client use its own fast 5s transport.
 		h.Lyrics.HTTP = h.HTTP
 	}
 	if h.ArtPath == "" {
@@ -187,6 +201,7 @@ func (h *Hub) report(id int64, sessions []now.Session) {
 	}
 	h.mu.Unlock()
 	if changed {
+		h.qstate.dropQueue()
 		h.changed()
 	}
 }

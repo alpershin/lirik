@@ -8,21 +8,38 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/zcag/lirik/now"
 	"golang.org/x/text/unicode/norm"
 )
 
 const (
-	Source    = "LRCLIB"
-	userAgent = "lirik (https://github.com/zcag/lirik)"
+	Source         = "LRCLIB"
+	userAgent      = "lirik (https://github.com/zcag/lirik)"
+	requestTimeout = 5 * time.Second
 )
+
+var defaultHTTP = &http.Client{
+	Transport: &http.Transport{
+		Proxy: http.ProxyFromEnvironment,
+		DialContext: (&net.Dialer{
+			Timeout:   4 * time.Second,
+			KeepAlive: 15 * time.Second,
+		}).DialContext,
+		TLSHandshakeTimeout:   4 * time.Second,
+		ResponseHeaderTimeout: 5 * time.Second,
+		IdleConnTimeout:       15 * time.Second,
+		ExpectContinueTimeout: 1 * time.Second,
+	},
+}
 
 // Query is what is known of the track; DurationMs narrows the match to the
 // recording, since one song has many lengths (radio edit, live, remaster).
@@ -91,6 +108,7 @@ func (c Client) Find(ctx context.Context, q Query) (*now.Lyrics, error) {
 			tries = append(tries, try{sig(title, artist, "", ms), "title as filed and first artist, " + lengthOf(i, ms, len(lengths))})
 		}
 	}
+	var lrclibErr error
 	for _, t := range tries {
 		var r record
 		err := c.get(ctx, "/api/get", t.v, &r)
@@ -101,7 +119,8 @@ func (c Client) Find(ctx context.Context, q Query) (*now.Lyrics, error) {
 			continue
 		}
 		if !errors.Is(err, ErrNotFound) {
-			return nil, err
+			lrclibErr = err
+			break
 		}
 	}
 
@@ -129,45 +148,49 @@ func (c Client) Find(ctx context.Context, q Query) (*now.Lyrics, error) {
 		return nil
 	}
 
-	var found []record
-	if err := c.get(ctx, "/api/search", url.Values{"track_name": {title}, "artist_name": {artist}}, &found); err != nil {
-		if fallback != nil {
+	bqs := broadQueries(title, artist)
+	if lrclibErr == nil {
+		var found []record
+		if err := c.get(ctx, "/api/search", url.Values{"track_name": {title}, "artist_name": {artist}}, &found); err != nil {
+			lrclibErr = err
+		} else if keep(pick(found, "search", false)) {
 			return fallback, nil
 		}
-		return nil, err
-	}
-	if keep(pick(found, "search", false)) {
-		return fallback, nil
 	}
 
 	// Smart LRCLIB fallbacks: ё→е, Cyrillic↔Latin transliteration, and broad ?q=.
-	for _, alt := range altPairs(title, artist) {
-		var rs []record
-		if err := c.get(ctx, "/api/search", url.Values{"track_name": {alt.title}, "artist_name": {alt.artist}}, &rs); err != nil {
-			continue
+	if lrclibErr == nil {
+		for _, alt := range altPairs(title, artist) {
+			var rs []record
+			if err := c.get(ctx, "/api/search", url.Values{"track_name": {alt.title}, "artist_name": {alt.artist}}, &rs); err != nil {
+				continue
+			}
+			if keep(pick(rs, "smart search", true)) {
+				return fallback, nil
+			}
 		}
-		if keep(pick(rs, "smart search", true)) {
-			return fallback, nil
-		}
-	}
-	bqs := broadQueries(title, artist)
-	for _, bq := range bqs {
-		var rs []record
-		if err := c.get(ctx, "/api/search", url.Values{"q": {bq}}, &rs); err != nil {
-			continue
-		}
-		if keep(pick(rs, "broad search", true)) {
-			return fallback, nil
+		for _, bq := range bqs {
+			var rs []record
+			if err := c.get(ctx, "/api/search", url.Values{"q": {bq}}, &rs); err != nil {
+				continue
+			}
+			if keep(pick(rs, "broad search", true)) {
+				return fallback, nil
+			}
 		}
 	}
 
-	// NetEase Cloud Music fallback for synced/plain lyrics LRCLIB does not have.
+	// NetEase Cloud Music fallback for synced/plain lyrics LRCLIB does not have
+	// (or when LRCLIB timed out / errored).
 	if l, err := c.findNetEase(ctx, q, lengths, bqs); err == nil && keep(l) {
 		return fallback, nil
 	}
 
 	if fallback != nil {
 		return fallback, nil
+	}
+	if lrclibErr != nil {
+		return nil, lrclibErr
 	}
 	return nil, ErrNotFound
 }
@@ -327,18 +350,26 @@ func (c Client) base() string {
 	return c.Base
 }
 
+func (c Client) httpClient() *http.Client {
+	if c.HTTP != nil {
+		return c.HTTP
+	}
+	return defaultHTTP
+}
+
 func (c Client) get(ctx context.Context, path string, q url.Values, out any) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base()+path+"?"+q.Encode(), nil)
+	rctx, cancel := context.WithTimeout(ctx, requestTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(rctx, http.MethodGet, c.base()+path+"?"+q.Encode(), nil)
 	if err != nil {
 		return err
 	}
 	req.Header.Set("User-Agent", userAgent)
-	hc := c.HTTP
-	if hc == nil {
-		hc = http.DefaultClient
-	}
+	hc := c.httpClient()
 	res, err := hc.Do(req)
 	if err != nil {
+		// Drop stale keep-alive sockets (e.g. after VPN or Wi-Fi changes).
+		hc.CloseIdleConnections()
 		return err
 	}
 	defer res.Body.Close()

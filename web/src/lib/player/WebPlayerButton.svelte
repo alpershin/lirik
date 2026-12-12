@@ -12,10 +12,18 @@
     transfer = playerApi.transfer,
   }: { token?: () => Promise<{ token: string }>; transfer?: (deviceId: string, play: boolean) => Promise<void> } = $props()
 
+  interface SpotifyState {
+    track_window?: {
+      current_track?: { id?: string }
+    }
+  }
+
   interface SpotifyPlayer {
     connect(): Promise<boolean>
     disconnect(): void
+    addListener(event: 'player_state_changed', cb: (state: SpotifyState | null) => void): void
     addListener(event: string, cb: (data: { device_id?: string; message?: string }) => void): void
+    removeListener?(event: string): void
   }
 
   interface SpotifySDK {
@@ -33,6 +41,8 @@
 
   let status = $state<'off' | 'connecting' | 'ready'>('off')
   let instance: SpotifyPlayer | null = null
+  let reconnectTimer: ReturnType<typeof setTimeout> | undefined
+  let lastTrackId = ''
 
   function loadSDK(): Promise<SpotifySDK> {
     const w = window as WinWithSpotify
@@ -54,9 +64,17 @@
     })
   }
 
+  const EVENTS = ['ready', 'not_ready', 'player_state_changed', 'initialization_error', 'authentication_error', 'account_error', 'playback_error']
+
   function disconnect() {
-    instance?.disconnect()
+    clearTimeout(reconnectTimer)
+    reconnectTimer = undefined
+    if (instance) {
+      for (const ev of EVENTS) instance.removeListener?.(ev)
+      instance.disconnect()
+    }
     instance = null
+    lastTrackId = ''
     status = 'off'
   }
 
@@ -83,6 +101,8 @@
         },
       })
       p.addListener('ready', async ({ device_id }) => {
+        clearTimeout(reconnectTimer)
+        reconnectTimer = undefined
         status = 'ready'
         if (device_id) {
           try {
@@ -93,7 +113,21 @@
         }
       })
       p.addListener('not_ready', () => {
-        if (status === 'ready') status = 'connecting'
+        if (status === 'ready') {
+          status = 'connecting'
+          clearTimeout(reconnectTimer)
+          reconnectTimer = setTimeout(() => {
+            if (instance === p && status === 'connecting') p.connect().catch(() => {})
+          }, 5000)
+        }
+      })
+      p.addListener('player_state_changed', (st) => {
+        const id = st?.track_window?.current_track?.id ?? ''
+        if (id && id !== lastTrackId) {
+          lastTrackId = id
+          // Poke the page's SSE watcher so track switches never stall on TV.
+          window.dispatchEvent(new Event('lirik:sync'))
+        }
       })
       for (const ev of ['initialization_error', 'authentication_error', 'account_error', 'playback_error']) {
         p.addListener(ev, ({ message }) => {

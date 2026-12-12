@@ -38,8 +38,11 @@ type share struct {
 }
 
 type shareState struct {
-	mu    sync.Mutex
-	tries map[string][]time.Time
+	mu     sync.Mutex
+	tries  map[string][]time.Time
+	loaded bool
+	on     bool
+	val    share
 }
 
 // ShareInfo is the public page as its owner sees it.
@@ -60,12 +63,35 @@ type ShareRequest struct {
 }
 
 func (h *Hub) shared(ctx context.Context) (share, bool, error) {
+	h.share.mu.Lock()
+	if h.share.loaded {
+		sh, on := h.share.val, h.share.on
+		h.share.mu.Unlock()
+		return sh, on, nil
+	}
+	h.share.mu.Unlock()
+
 	var sh share
 	v, err := h.Store.Setting(ctx, shareKey)
-	if err != nil || v == "" {
+	if err != nil {
 		return sh, false, err
 	}
-	return sh, true, json.Unmarshal([]byte(v), &sh)
+	on := v != ""
+	if on {
+		if err := json.Unmarshal([]byte(v), &sh); err != nil {
+			return sh, false, err
+		}
+	}
+	h.share.mu.Lock()
+	h.share.loaded, h.share.on, h.share.val = true, on, sh
+	h.share.mu.Unlock()
+	return sh, on, nil
+}
+
+func (h *Hub) cacheShare(on bool, sh share) {
+	h.share.mu.Lock()
+	h.share.loaded, h.share.on, h.share.val = true, on, sh
+	h.share.mu.Unlock()
 }
 
 func (h *Hub) Share(ctx context.Context) (ShareInfo, error) {
@@ -103,6 +129,7 @@ func (h *Hub) SetShare(ctx context.Context, req ShareRequest) (ShareInfo, error)
 	if err := h.Store.SetSetting(ctx, shareKey, string(b)); err != nil {
 		return ShareInfo{}, err
 	}
+	h.cacheShare(true, sh)
 	h.changed()
 	return h.Share(ctx)
 }
@@ -111,6 +138,7 @@ func (h *Hub) StopShare(ctx context.Context) error {
 	if err := h.Store.SetSetting(ctx, shareKey, ""); err != nil {
 		return err
 	}
+	h.cacheShare(false, share{})
 	h.changed()
 	return nil
 }
@@ -193,6 +221,13 @@ func (s *shareState) allow(ip string) bool {
 		s.tries = map[string][]time.Time{}
 	}
 	t := time.Now()
+	if len(s.tries) > 64 {
+		for k, times := range s.tries {
+			if len(times) == 0 || t.Sub(times[len(times)-1]) >= triesWindow {
+				delete(s.tries, k)
+			}
+		}
+	}
 	var kept []time.Time
 	for _, at := range s.tries[ip] {
 		if t.Sub(at) < triesWindow {

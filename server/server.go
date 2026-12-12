@@ -49,7 +49,7 @@ func (s *Server) Handler() http.Handler {
 	}
 	s.mux = http.NewServeMux()
 	s.routes()
-	return s.mux
+	return gzipMiddleware(s.mux)
 }
 
 type handler func(w http.ResponseWriter, r *http.Request) (any, error)

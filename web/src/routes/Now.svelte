@@ -6,7 +6,7 @@
   import QueueDrawer from '../lib/player/QueueDrawer.svelte'
   import SharePlayer from '../lib/player/SharePlayer.svelte'
   import WebPlayerButton from '../lib/player/WebPlayerButton.svelte'
-  import { guestLink, type TvSetup } from '../lib/player/TvOverlay.svelte'
+  import { guestLink, type TvSetup } from '../lib/player/tv'
   import { artists, current, player } from '../lib/player.svelte'
   import { href, type Route } from '../lib/router.svelte'
 

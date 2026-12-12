@@ -1,32 +1,10 @@
-<script lang="ts" module>
-  import type { SearchTrack } from '../api'
-
-  // TvSetup is what the party screen needs from its page: the queue to show
-  // what comes next, the address its QR code sends guests to, and (for the
-  // owner) a way to turn the public page on from the screen.
-  export interface TvSetup {
-    queue?: () => Promise<SearchTrack[]>
-    link: () => Promise<string>
-    share?: () => Promise<void>
-  }
-
-  const LOOPBACK = /^(localhost|127(?:\.\d+){3}|\[::1\])$|\.localhost$/
-
-  // guestLink is the public page as guests in the room open it: from this
-  // screen's address unless that only works on this machine, with the view
-  // key when the page asks for a PIN, and order=1 to open the song search.
-  export function guestLink(publicUrl: string | undefined, key: string | undefined): string {
-    const base = !LOOPBACK.test(location.hostname) ? location.origin : publicUrl || location.origin
-    return `${base}/nowplaying?order=1${key ? `#k=${encodeURIComponent(key)}` : ''}`
-  }
-</script>
-
 <script lang="ts">
-  import { ApiError } from '../api'
+  import { ApiError, type SearchTrack } from '../api'
   import Icon from '../common/Icon.svelte'
   import QRCode from '../common/QRCode.svelte'
   import { artists, current, fmtTime } from '../player.svelte'
   import { toastError } from '../ui.svelte'
+  import { LOOPBACK, type TvSetup } from './tv'
 
   let { setup }: { setup: TvSetup } = $props()
 
@@ -58,7 +36,8 @@
   async function loadNext() {
     if (!setup.queue) return
     try {
-      next = (await setup.queue())[0]
+      const first = (await setup.queue())[0]
+      if (first?.uri !== next?.uri || first?.art !== next?.art) next = first
     } catch {
       next = undefined
     }
@@ -159,8 +138,7 @@
   .next {
     padding: 0.9vw 1.2vw;
     border-radius: var(--radius-l);
-    background: color-mix(in oklab, var(--on-media) 10%, transparent);
-    backdrop-filter: blur(8px);
+    background: color-mix(in oklab, var(--media-bg) 52%, transparent);
     animation: rise var(--dur-5) var(--ease);
   }
   @keyframes rise {
@@ -223,8 +201,7 @@
     gap: 1vw;
     padding: 0.8vw;
     border-radius: var(--radius-l);
-    background: color-mix(in oklab, var(--media-bg) 55%, transparent);
-    backdrop-filter: blur(8px);
+    background: color-mix(in oklab, var(--media-bg) 72%, transparent);
   }
   .qr-card:empty {
     display: none;

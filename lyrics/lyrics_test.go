@@ -284,3 +284,42 @@ func TestFindKeepsLRCLIBPlainWhenNetEaseFails(t *testing.T) {
 		t.Fatalf("got %+v", l)
 	}
 }
+
+func TestFindFallsBackToNetEaseWhenLRCLIBErrors(t *testing.T) {
+	lrclib := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "upstream timeout", http.StatusGatewayTimeout)
+	}))
+	defer lrclib.Close()
+
+	netease := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/search/get":
+			json.NewEncoder(w).Encode(map[string]any{
+				"result": map[string]any{
+					"songs": []map[string]any{
+						{"id": 85324642, "name": "Минус на минус", "duration": 183000, "artists": []map[string]string{{"name": "Драгни"}}},
+					},
+				},
+			})
+		case "/api/song/lyric":
+			json.NewEncoder(w).Encode(map[string]any{
+				"lrc": map[string]any{
+					"lyric": "[00:08.00]Ты любишь чёрное, я белое",
+				},
+			})
+		}
+	}))
+	defer netease.Close()
+
+	l, err := (Client{Base: lrclib.URL, NetEaseBase: netease.URL}).Find(context.Background(), Query{
+		Title:      "Минус на минус",
+		Artist:     "Драгни",
+		DurationMs: 183000,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l.Source != NetEaseSource || !l.Synced || l.Lines[0].Text != "Ты любишь чёрное, я белое" {
+		t.Fatalf("got %+v", l)
+	}
+}

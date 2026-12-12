@@ -391,7 +391,7 @@ func (s *Server) art(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, statusOf(err), err.Error())
 		return
 	}
-	w.Header().Set("Cache-Control", "private, max-age=86400")
+	w.Header().Set("Cache-Control", "private, max-age=86400, immutable")
 	if v := r.URL.Query().Get("size"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil {

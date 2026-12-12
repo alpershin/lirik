@@ -88,6 +88,12 @@ func (h *Hub) fetchThumb(ctx context.Context, id, u string) ([]byte, string, err
 	if !strings.HasPrefix(mime, "image/") {
 		return nil, "", fmt.Errorf("art: %s is not a picture", mime)
 	}
+	// Downscale large thumbnails once before caching to save server and TV RAM.
+	if len(b) > 24<<10 {
+		if small, err := art.Scale(b, 160); err == nil && len(small) < len(b) {
+			b, mime = small, "image/jpeg"
+		}
+	}
 	h.mu.Lock()
 	t := &h.art.thumb
 	if _, ok := t.pic[id]; !ok && t.url[id] != "" {
@@ -126,7 +132,7 @@ func (a *artState) want(h *Hub, u string) {
 		delete(a.busy, id)
 		h.mu.Unlock()
 		if err != nil {
-			h.Log.Debug("art", "err", err)
+			h.Log.Warn("art fetch failed", "err", err)
 		}
 	}()
 }
@@ -200,7 +206,8 @@ var errPrivate = errors.New("art: refusing an address on a private network")
 var publicHTTP = &http.Client{
 	Timeout: artTimeout,
 	Transport: &http.Transport{
-		DialContext: (&net.Dialer{Timeout: 10 * time.Second, Control: func(_, address string, _ syscall.RawConn) error {
+		Proxy: http.ProxyFromEnvironment,
+		DialContext: (&net.Dialer{Timeout: 6 * time.Second, KeepAlive: 15 * time.Second, Control: func(_, address string, _ syscall.RawConn) error {
 			host, _, err := net.SplitHostPort(address)
 			if err != nil {
 				return err
@@ -210,6 +217,9 @@ var publicHTTP = &http.Client{
 			}
 			return nil
 		}}).DialContext,
+		TLSHandshakeTimeout:   5 * time.Second,
+		ResponseHeaderTimeout: 10 * time.Second,
+		IdleConnTimeout:       20 * time.Second,
 	},
 }
 
@@ -245,6 +255,7 @@ func readArt(ctx context.Context, client *http.Client, u string) ([]byte, error)
 	}
 	res, err := client.Do(req)
 	if err != nil {
+		client.CloseIdleConnections()
 		return nil, err
 	}
 	defer res.Body.Close()

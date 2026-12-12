@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -77,7 +78,19 @@ type Spotify struct {
 
 var (
 	errExpired = errors.New("spotify refused the sign-in")
-	client     = &http.Client{Timeout: 30 * time.Second}
+	client     = &http.Client{
+		Timeout: 20 * time.Second,
+		Transport: &http.Transport{
+			Proxy: http.ProxyFromEnvironment,
+			DialContext: (&net.Dialer{
+				Timeout:   5 * time.Second,
+				KeepAlive: 15 * time.Second,
+			}).DialContext,
+			TLSHandshakeTimeout:   5 * time.Second,
+			ResponseHeaderTimeout: 10 * time.Second,
+			IdleConnTimeout:       20 * time.Second,
+		},
+	}
 )
 
 type rateLimited struct{ wait time.Duration }
@@ -109,6 +122,7 @@ func (sp *Spotify) grant(ctx context.Context, s setup, form url.Values) (granted
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	res, err := client.Do(req)
 	if err != nil {
+		client.CloseIdleConnections()
 		return g, err
 	}
 	defer res.Body.Close()

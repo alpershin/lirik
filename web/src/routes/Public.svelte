@@ -4,10 +4,9 @@
   import Icon from '../lib/common/Icon.svelte'
   import PlayerStage from '../lib/player/PlayerStage.svelte'
   import QueueDrawer from '../lib/player/QueueDrawer.svelte'
-  import WebPlayerButton from '../lib/player/WebPlayerButton.svelte'
   import { load, save } from '../lib/local'
   import { controlThrough, player, setPlayer } from '../lib/player.svelte'
-  import { guestLink, type TvSetup } from '../lib/player/TvOverlay.svelte'
+  import { guestLink, type TvSetup } from '../lib/player/tv'
 
   const first: PlayerPage = { state: 'off' }
 
@@ -51,10 +50,12 @@
   }
   untrack(() => show(first, ''))
 
-  // The stream pings every 25 s; one quiet for longer died without a word
-  // (a sleep, a network change), so it is opened again.
+  // The stream pings every 25 s; one quiet for longer or closed on a
+  // network/memory hiccup is reopened with backoff so the TV never freezes
+  // on an old song.
   const QUIET = 60_000
   let generation = $state(0)
+  let backoff = 2000
 
   $effect(() => {
     const k = key
@@ -64,14 +65,69 @@
     const q = query(k, c)
     const es = new EventSource(`${NOW_PLAYING}/live${q ? `?${q}` : ''}`)
     let heard = Date.now()
-    const stale = () => es.readyState !== EventSource.CLOSED && Date.now() - heard > QUIET && generation++
-    const watch = setInterval(stale, 15_000)
-    const visible = () => document.visibilityState === 'visible' && (stale() || es.readyState === EventSource.CLOSED) && generation++
+    let lockedByServer = false
+    let retry: ReturnType<typeof setTimeout> | undefined
+    let closed = false
+
+    const reopen = (delay = 0) => {
+      if (closed || lockedByServer || retry) return
+      es.close()
+      if (delay <= 0) {
+        generation++
+        return
+      }
+      retry = setTimeout(() => {
+        retry = undefined
+        if (!closed && !lockedByServer) generation++
+      }, delay)
+      backoff = Math.min(backoff * 2, 15_000)
+    }
+
+    const fetchState = () => {
+      fetch(`${NOW_PLAYING}/state${q ? `?${q}` : ''}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((p: PlayerPage | null) => {
+          if (!p || closed) return
+          heard = Date.now()
+          show(p, q)
+        })
+        .catch(() => {})
+    }
+
+    const check = () => {
+      if (closed || lockedByServer) return
+      if (es.readyState === EventSource.CLOSED || Date.now() - heard > QUIET) {
+        fetchState()
+        reopen(0)
+      }
+    }
+
+    const watch = setInterval(check, 15_000)
+    const visible = () => document.visibilityState === 'visible' && check()
+    const onOnline = () => check()
+    const onSync = () => {
+      if (closed || lockedByServer) return
+      fetchState()
+      if (es.readyState === EventSource.CLOSED || Date.now() - heard > 30_000) reopen(0)
+    }
     document.addEventListener('visibilitychange', visible)
-    es.addEventListener('ping', () => (heard = Date.now()))
-    es.onopen = () => (heard = Date.now())
+    window.addEventListener('online', onOnline)
+    window.addEventListener('lirik:sync', onSync)
+
+    es.addEventListener('ping', () => {
+      heard = Date.now()
+      backoff = 2000
+    })
+    es.onopen = () => {
+      heard = Date.now()
+      backoff = 2000
+    }
+    es.onerror = () => {
+      if (!lockedByServer) reopen(backoff)
+    }
     es.onmessage = (e) => {
       heard = Date.now()
+      backoff = 2000
       let p: PlayerPage
       try {
         p = JSON.parse(e.data)
@@ -84,11 +140,18 @@
         key = ''
       }
       show(p, q)
-      if (p.state === 'locked') es.close()
+      if (p.state === 'locked') {
+        lockedByServer = true
+        es.close()
+      }
     }
     return () => {
+      closed = true
+      clearTimeout(retry)
       clearInterval(watch)
       document.removeEventListener('visibilitychange', visible)
+      window.removeEventListener('online', onOnline)
+      window.removeEventListener('lirik:sync', onSync)
       es.close()
     }
   })
@@ -140,7 +203,9 @@
   <PlayerStage flag={controls === 'on' ? playerApi.flagShared(control) : undefined} make={playerApi.makeExtrasShared(key, control)} {tv}>
     {#snippet actions()}
       {#if controls === 'on'}
-        <WebPlayerButton token={() => playerApi.webTokenShared(control)} transfer={(d, p) => playerApi.transferShared(control, d, p)} />
+        {#await import('../lib/player/WebPlayerButton.svelte') then { default: WebPlayerButton }}
+          <WebPlayerButton token={() => playerApi.webTokenShared(control)} transfer={(d, p) => playerApi.transferShared(control, d, p)} />
+        {/await}
       {/if}
       <QueueDrawer startOpen={ordering} search={playerApi.searchShared(key, control)} queue={playerApi.queueShared(key, control)} enqueue={playerApi.enqueueShared(key, control)} />
       {#if controls === 'on'}
